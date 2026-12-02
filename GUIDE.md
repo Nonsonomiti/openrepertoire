@@ -101,9 +101,15 @@ The Repertoire page lists all lines by course and chapter. A filter box searches
 
 Icons on each row let you:
 
-- **Course**: learn it, make it reviewable now, rename it, delete it. Deleting a whole course asks you to type `delete` to confirm.
-- **Chapter**: add a line, make it reviewable now, rename it, merge it into another chapter.
+- **Course**: learn it, make it reviewable now, choose its groups, rename it, delete it. Deleting a whole course asks you to type `delete` to confirm.
+- **Chapter**: add a line, make it reviewable now, add it to one or more groups, rename it, merge it into another chapter.
 - **Line**: edit moves, duplicate into a new line, export, move to another course or chapter, delete.
+
+### Course groups
+
+**New group** (next to the filter) creates a collection to study on its own, for example the repertoire you play right now. A slash also creates a subgroup: `Active/Sicilian`. A group moves nothing: it collects whole courses and single chapters, from different courses too, and every chapter still stays in its course. The folder icon on a course or a chapter opens the group checkboxes: put it in several groups at once or take it out, and type a new group's name. For a chapter, its course's groups are already ticked and fixed. In Repertoire the course appears with its content in every group holding it, and outside the groups if the whole course is in none. Each group can be learned, made reviewable now, given a subgroup, renamed or ungrouped (its courses, chapters and subgroups move up one level; no lines are deleted).
+
+Once at least one group exists, an **active group** menu appears at the top next to the review counter. Pick a group and Learn, Review, Repertoire, Explore, Stats, search and export work only on its courses, subgroups included; the counter counts only its reviews. "All courses" removes the filter. The choice is saved on that device; the study streak always counts everything.
 
 **Create / edit → New line** opens the editor. Play the moves on the board, then give a title, course, chapter and colour. Typing a new course or chapter name creates it. "Set up position" lets you start from any position by dragging pieces and setting the side to move, castling and en passant.
 

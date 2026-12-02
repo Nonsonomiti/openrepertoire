@@ -101,9 +101,15 @@ La pagina Repertorio elenca tutte le linee per corso e capitolo. Il campo filtro
 
 Le icone su ogni riga servono a:
 
-- **Corso**: impararlo, renderlo ripassabile subito, rinominarlo, eliminarlo. Per eliminare un corso intero devi scrivere `delete` come conferma.
-- **Capitolo**: aggiungere una linea, renderlo ripassabile subito, rinominarlo, unirlo a un altro capitolo.
+- **Corso**: impararlo, renderlo ripassabile subito, sceglierne i gruppi, rinominarlo, eliminarlo. Per eliminare un corso intero devi scrivere `delete` come conferma.
+- **Capitolo**: aggiungere una linea, renderlo ripassabile subito, aggiungerlo a uno o più gruppi, rinominarlo, unirlo a un altro capitolo.
 - **Linea**: modificare le mosse, duplicarla in una nuova linea, esportarla, spostarla in un altro corso o capitolo, eliminarla.
+
+### Gruppi di corsi
+
+Con **Nuovo gruppo** (accanto al filtro) crei una raccolta da studiare a parte, per esempio il repertorio che giochi adesso. Con la barra crei anche un sottogruppo: `Attivi/Siciliana`. Un gruppo non sposta niente: raccoglie corsi interi e singoli capitoli, anche di corsi diversi, e ogni capitolo resta comunque nel suo corso. L'icona cartella su un corso o su un capitolo apre le spunte dei gruppi: puoi metterlo in più gruppi insieme o toglierlo, e scrivere il nome di un gruppo nuovo. Per un capitolo i gruppi del suo corso sono già spuntati e fissi. Nel Repertorio il corso compare col suo contenuto in ogni gruppo che lo contiene, e fuori dai gruppi se il corso intero non sta in nessuno. Su ogni gruppo puoi impararlo, renderlo ripassabile subito, aggiungere un sottogruppo, rinominarlo o scioglierlo (corsi, capitoli e sottogruppi salgono di un livello, nessuna linea viene eliminata).
+
+Quando esiste almeno un gruppo, in alto accanto al contatore dei ripassi compare il menu del **gruppo attivo**. Scegliendo un gruppo, Impara, Ripassa, Repertorio, Esplora, Statistiche, ricerca ed esportazione lavorano solo sui suoi corsi, sottogruppi compresi; il contatore conta solo i suoi ripassi. "Tutti i corsi" toglie il filtro. La scelta resta salvata su quel dispositivo; la serie di giorni di studio conta sempre tutto.
 
 **Crea / modifica → Nuova variante** apre l'editor. Gioca le mosse sulla scacchiera, poi scegli titolo, corso, capitolo e colore. Scrivendo un nome nuovo crei quel corso o capitolo. "Imposta posizione" ti fa partire da qualsiasi posizione: trascini i pezzi e imposti tratto, arrocchi ed en passant.
 

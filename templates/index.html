@@ -49,6 +49,8 @@
             <button class="navlink" data-nav="finali" onclick="navTo('finali')">Finali</button>
         </nav>
         <div class="spacer"></div>
+        <!-- gruppo attivo: Impara, Ripassa, Repertorio, Esplora e Statistiche lavorano solo sui suoi corsi -->
+        <select id="focus-sel" class="focus-sel" onchange="setFocus(this.value)" title="Studia solo un gruppo di corsi" aria-label="Gruppo di corsi da studiare" hidden></select>
         <span id="due-badge" class="zero">0 oggi</span>
         {% if local %}<!-- dal telefono non servono: accesso dalla rete, cartella dei dati, chiudi l'app -->
         <button class="icon-btn" onclick="showPhone()" title="Usa dal telefono" aria-label="Usa dal telefono"><i class="ico i-phone"></i></button>
@@ -126,7 +128,10 @@
             <div id="repertoire-lists" class="rep-grid">
                 <div class="rep-col-main">
                     <h2 role="button" tabindex="0" onclick="$('#repertoire-wrapper').slideToggle(200)"><span>Tutte le varianti (<span id="rep-count">0</span>)</span><span>▼</span></h2>
-                    <input id="rep-filter" class="rep-filter" type="text" placeholder="Filtra per titolo, corso o capitolo…" autocomplete="off" aria-label="Filtra varianti" oninput="renderRepertoire()">
+                    <div class="rep-tools">
+                        <input id="rep-filter" class="rep-filter" type="text" placeholder="Filtra per titolo, corso o capitolo…" autocomplete="off" aria-label="Filtra varianti" oninput="renderRepertoire()">
+                        <button class="lichess-btn" onclick="newGroup('')" title="Raccogli i corsi in un gruppo da studiare a parte"><i class="ico i-folder"></i>Nuovo gruppo</button>
+                    </div>
                     <div id="rep-filter-meta" class="rep-filter-meta"></div>
                     <div id="repertoire-wrapper"><div id="repertoire-list"></div></div>
                 </div>
@@ -657,6 +662,26 @@
     let currentListMode = '';
     let sessionKind = null;   // 'learn' | 'review' | 'read' | 'course' | null — sessione attiva
     let sessionList = null, sessionCourse = '', sessionTitle = null;   // "Impara" ristretta a un corso o a una scelta (snapshot fuori da cachedLists)
+    // Gruppi: raccolte annidate ("Attivi/Siciliana") di corsi interi e singoli capitoli, salvate sul
+    // server. Non spostano nulla: un capitolo resta nel suo corso e puo' stare in piu' gruppi. Il gruppo
+    // attivo (menu in alto) restringe cachedLists, quindi Impara, Ripassa, Repertorio, Esplora e Statistiche.
+    let groupPaths = [], courseGroups = {}, chapterGroups = {}, focusGroup = lsGet('focusGroup') || '';
+    const GROUP_SEP = '\u0001';   // separa gruppo e corso nelle chiavi di renderList
+    let _allRep = [];   // repertorio completo dell'ultimo /api/due: il filtro si riapplica senza riscaricare
+    function underGroup(g, group) { return !group || g === group || g.indexOf(group + '/') === 0; }
+    // gruppi di una variante: quelli del suo corso piu' quelli del suo capitolo
+    function varGroups(v) { let c = v.course || 'Varie', m = chapterGroups[c]; return (courseGroups[c] || []).concat((m && m[v.chapter || 'Generale']) || []); }
+    function inGroup(v, path) { return !path || varGroups(v).some(function(g) { return underGroup(g, path); }); }
+    function inFocus(v) { return inGroup(v, focusGroup); }
+    function groupName(p) { return p.slice(p.lastIndexOf('/') + 1); }
+    function groupParent(p) { let i = p.lastIndexOf('/'); return i < 0 ? '' : p.slice(0, i); }
+    function groupLabel(p) { return p.split('/').join(' › '); }   // nei menu il percorso intero: due "Nero" in gruppi diversi restano distinti
+    function normGroup(s) { return String(s || '').split('/').map(function(x) { return x.trim(); }).filter(Boolean).join('/'); }
+    function cmpGroup(a, b) {   // per livelli: "Attivi/B" subito sotto "Attivi", non dopo "Attivi 2"
+        let x = a.split('/'), y = b.split('/');
+        for (let i = 0; i < Math.min(x.length, y.length); i++) { let c = x[i].localeCompare(y[i]); if (c) return c; }
+        return x.length - y.length;
+    }
     // Lista attiva per progresso/next: la sessione-corso usa lo snapshot, gli altri modi cachedLists[modo]
     function activeList() { return (currentListMode === 'course' ? (sessionList || []) : (cachedLists[currentListMode] || [])); }
     
@@ -741,6 +766,7 @@
         $('#area-switch button').each(function() { this.setAttribute('aria-pressed', this.dataset.area === area); });
         $('#topnav').prop('hidden', area !== 'corsi');
         $('#topnav-p').prop('hidden', area !== 'personale');
+        $('#focus-sel').prop('hidden', area !== 'corsi' || !groupPaths.length);
     }
     function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
     function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -792,11 +818,11 @@
 
     // Anticipa a ORA il ripasso di un corso (chapter null) o di un suo capitolo. Non tocca la
     // cadenza calcolata: sposta solo la scadenza, le varianti mai imparate restano in "Impara".
-    function reviewNow(course, chapter, event) {
+    function reviewNow(course, chapter, event, group) {
         if (event && event.stopPropagation) event.stopPropagation();
         $.ajax({
             url: '/api/review_now', type: 'POST', contentType: 'application/json',
-            data: JSON.stringify({ course: course, chapter: chapter || null }),
+            data: JSON.stringify({ course: course, chapter: chapter || null, group: group || null }),
             success: function(r) {
                 showToast(r.count ? r.count + (r.count === 1 ? (' ' + tr("variante da ripassare adesso")) : (' ' + tr("varianti da ripassare adesso")))
                                   : tr("Nessuna variante da anticipare (o già tutte in scadenza)."), r.count ? 'success' : null);
@@ -812,9 +838,18 @@
         if (event && event.stopPropagation) event.stopPropagation();
         let all = (cachedLists.repertoire || []).filter(function(v) { return (v.course || 'Varie') === course; });
         if (!all.length) { showToast(tr("Nessuna variante in questo corso."), 'error'); return; }
+        learnList(all, course, null);
+    }
+    function learnGroup(path, event) {   // come learnCourse, su tutti i corsi del gruppo e dei sottogruppi
+        if (event) event.stopPropagation();
+        let all = (cachedLists.repertoire || []).filter(function(v) { return inGroup(v, path); });
+        if (!all.length) { showToast(tr("Nessuna variante in questo gruppo."), 'error'); return; }
+        learnList(all, '', tr("Impara") + ' · ' + groupName(path));
+    }
+    function learnList(all, course, title) {
         sessionList = all;
         sessionCourse = course;
-        sessionTitle = null;
+        sessionTitle = title;
         sessionKind = 'course';
         setNavActive('impara');   // è una sessione "Impara" (ristretta al corso): evidenzia Impara nella nav
         showView('train');
@@ -893,7 +928,12 @@
             let body = $('<div class="modal-body"></div>');
             if (opts.message) body.append($('<div class="modal-msg"></div>').html(escHtml(opts.message).replace(/\n/g, '<br>')));
             let input = null;
-            if (isPrompt) { input = $('<input class="import-select modal-input" autocomplete="off">').val(opts.defaultValue || ''); body.append(input); }
+            // checks: [[valore, etichetta, spuntata, fissa], ...] -> spunte sopra il campo; risponde {checked, text}
+            let checks = opts.checks ? $('<div class="modal-checks"></div>').html(opts.checks.map(function(c) {
+                return '<label class="exp-ch"><input type="checkbox" value="' + escHtml(c[0]) + '"' + (c[2] ? ' checked' : '') + (c[3] ? ' disabled' : '') + '> ' + escHtml(c[1]) + '</label>';
+            }).join('')) : null;
+            if (checks) body.append(checks);
+            if (isPrompt) { input = $('<input class="import-select modal-input" autocomplete="off">').val(opts.defaultValue || '').attr('placeholder', opts.placeholder || null); body.append(input); }
             let hint = null;
             if (opts.requireText) {
                 if (!input) { input = $('<input class="import-select modal-input" autocomplete="off">'); body.append(input); }
@@ -906,6 +946,7 @@
             function close(val) { $(document).off('keydown.modal'); ov.remove(); resolve(val); }
             function doOk() {
                 if (opts.requireText && (input ? input.val() : '') !== opts.requireText) { hint && hint.removeClass('shake'); void hint[0].offsetWidth; hint && hint.addClass('shake'); return; }
+                if (checks) return close({ checked: checks.find('input:checked:not(:disabled)').map(function() { return this.value; }).get(), text: input ? input.val() : '' });
                 close(isPrompt ? (input ? input.val() : '') : true);
             }
             okBtn.on('click', doOk);
@@ -1277,55 +1318,68 @@
     function renderList(dataArray, listId, mode) {
         let list = document.getElementById(listId);
         if (!list) return;
-        if (dataArray.length === 0) { list.innerHTML = ('<p class="empty-msg">' + tr("Nessuna variante presente.") + '</p>'); return; }
-
         let isRep = (listId === 'repertoire-list'), isSession = (listId === 'session-list');
+        if (dataArray.length === 0 && !(isRep && groupPaths.length)) { list.innerHTML = ('<p class="empty-msg">' + tr("Nessuna variante presente.") + '</p>'); return; }
 
-        // Raggruppa: corso -> capitolo -> [varianti]
-        let grouped = {};
+        // Raggruppa: corso -> capitolo -> [varianti]. Nel repertorio coi gruppi la chiave e'
+        // "gruppo SEP corso" e una variante sta in piu' posti: col suo corso (nei gruppi del corso, o
+        // fuori dai gruppi) e in ogni gruppo del suo capitolo. Col gruppo attivo, solo dentro di lui.
+        let grouped = {}, treeMode = isRep && groupPaths.length;
         dataArray.forEach(v => {
             globalVariantsMap[v.id] = v;
-            let courseName = v.course || 'Varie';
-            let chapterName = v.chapter || 'Generale';
+            let courseName = v.course || 'Varie', chapterName = v.chapter || 'Generale';
             v.displayTitle = escHtml(v.title);
-            grouped[courseName] = grouped[courseName] || {};
-            (grouped[courseName][chapterName] = grouped[courseName][chapterName] || []).push(v);
+            let places = [''];
+            if (treeMode) {
+                let cm = chapterGroups[courseName];
+                places = (courseGroups[courseName] || ['']).concat((cm && cm[chapterName]) || [])
+                    .filter(function(g, i, a) { return a.indexOf(g) === i && (!focusGroup || (g && underGroup(g, focusGroup))); });
+            }
+            places.forEach(function(g) {
+                let key = g ? g + GROUP_SEP + courseName : courseName;
+                grouped[key] = grouped[key] || {};
+                (grouped[key][chapterName] = grouped[key][chapterName] || []).push(v);
+            });
         });
 
         // Lato giocato: sul corso se tutte le sue varianti hanno lo stesso colore (il caso normale),
         // altrimenti su ogni riga.
         let sideName = p => (p === 'black' ? tr("Nero") : tr("Bianco"));
         let meta = t => t ? '<span class="row-meta">' + t + '</span>' : '';
-        let out = [];
-        for (let course in grouped) {
-            let chapters = grouped[course], chapterKeys = Object.keys(chapters);
+        let out = [], courseHtml = {};
+        for (let key in grouped) {
+            let start = out.length;   // l'HTML del corso si stacca alla fine: nel repertorio va dentro il suo gruppo
+            let course = key.slice(key.indexOf(GROUP_SEP) + 1);
+            let chapters = grouped[key], chapterKeys = Object.keys(chapters);
             let all = [].concat.apply([], chapterKeys.map(k => chapters[k]));
             let sides = new Set(all.map(v => v.perspective === 'black' ? 'black' : 'white'));
             let courseSide = sides.size === 1 ? [...sides][0] : null;
-            let safeCourse = course.replace(/[^a-zA-Z0-9]/g, '_') + '_' + listId;
+            let safeCourse = key.replace(/[^a-zA-Z0-9]/g, '_') + '_' + listId;
             let cExpanded = expandedCourses[safeCourse];
             if (cExpanded === undefined) cExpanded = !isRep;
 
             let learnBtn = isRep ? `<button class="btn-delete" onclick="learnCourse('${esc(course)}', event)" title="${tr("Impara questo corso")}" aria-label="${tr("Impara il corso")} ${escHtml(course)}"><i class="ico i-play"></i></button>` : '';
             let cRenameBtn = isRep ? `<button class="btn-delete" onclick="renameCourse('${esc(course)}', event)" title="${tr("Rinomina corso")}" aria-label="${tr("Rinomina il corso")} ${escHtml(course)}"><i class="ico i-edit"></i></button>` : '';
+            let grpBtn = isRep ? `<button class="btn-delete" onclick="editGroups('${esc(course)}', null, event)" title="${tr("Gruppi del corso")}" aria-label="${tr("Gruppi del corso")} ${escHtml(course)}"><i class="ico i-folder"></i></button>` : '';
             let delBtn = isRep ? `<button class="btn-delete" onclick="deleteCourse('${esc(course)}', event)" title="${tr("Elimina corso")}" aria-label="${tr("Elimina il corso")} ${escHtml(course)}"><i class="ico i-trash"></i></button>` : '';
             let cNowBtn = isRep ? `<button class="btn-delete" onclick="reviewNow('${esc(course)}', null, event)" title="${tr("Rendi ripassabili adesso tutte le varianti del corso")}" aria-label="${tr("Rendi ripassabile adesso il corso")} ${escHtml(course)}"><i class="ico i-clock"></i></button>` : '';
             let cMeta = [courseSide ? sideName(courseSide) : '', isRep ? countMeta(all) : ''].filter(Boolean).join(' · ');
-            out.push(`<div class="course-header" role="button" tabindex="0" onclick="toggleCourse('${safeCourse}')"><span>${escHtml(dn(course))}${meta(cMeta)}</span><span>${learnBtn}${cNowBtn}${cRenameBtn}${delBtn}▼</span></div>`);
+            out.push(`<div class="course-header" role="button" tabindex="0" onclick="toggleCourse('${safeCourse}')"><span>${escHtml(dn(course))}${meta(cMeta)}</span><span>${learnBtn}${cNowBtn}${grpBtn}${cRenameBtn}${delBtn}▼</span></div>`);
             out.push(`<div id="${safeCourse}" class="course-content" style="display: ${cExpanded ? 'block' : 'none'};">`);
 
             let showChapters = isRep || chapterKeys.length > 1;
             chapterKeys.forEach(chap => {
                 if (showChapters) {
-                    let safeChap = (course + '__' + chap).replace(/[^a-zA-Z0-9]/g, '_') + '_' + listId;
+                    let safeChap = (key + '__' + chap).replace(/[^a-zA-Z0-9]/g, '_') + '_' + listId;   // lo stesso capitolo puo' stare in piu' gruppi
                     let chExpanded = expandedCourses[safeChap];
                     // Capitoli chiusi di default; aperto solo quello della variante attiva
                     if (chExpanded === undefined) chExpanded = !!(currentVariation && (currentVariation.course || 'Varie') === course && (currentVariation.chapter || 'Generale') === chap);
                     let addBtn = isRep ? `<button class="btn-delete" onclick="newVariationIn('${esc(course)}', '${esc(chap)}', event)" title="${tr("Aggiungi una variante a questo capitolo")}" aria-label="${tr("Aggiungi una variante al capitolo")} ${escHtml(chap)}"><i class="ico i-plus"></i></button>` : '';
                     let editBtn = isRep ? `<button class="btn-delete" onclick="renameChapter('${esc(course)}', '${esc(chap)}', event)" title="${tr("Rinomina capitolo")}" aria-label="${tr("Rinomina il capitolo")} ${escHtml(chap)}"><i class="ico i-edit"></i></button>` : '';
                     let mergeBtn = isRep ? `<button class="btn-delete" onclick="mergeChapter('${esc(course)}', '${esc(chap)}', event)" title="${tr("Unisci a un altro capitolo")}" aria-label="${tr("Unisci il capitolo")} ${escHtml(chap)}"><i class="ico i-link"></i></button>` : '';
+                    let chGrpBtn = isRep ? `<button class="btn-delete" onclick="editGroups('${esc(course)}', '${esc(chap)}', event)" title="${tr("Aggiungi il capitolo a un gruppo")}" aria-label="${tr("Gruppi del capitolo")} ${escHtml(chap)}"><i class="ico i-folder"></i></button>` : '';
                     let nowBtn = isRep ? `<button class="btn-delete" onclick="reviewNow('${esc(course)}', '${esc(chap)}', event)" title="${tr("Rendi ripassabili adesso le varianti del capitolo")}" aria-label="${tr("Rendi ripassabile adesso il capitolo")} ${escHtml(chap)}"><i class="ico i-clock"></i></button>` : '';
-                    out.push(`<div class="chapter-header" role="button" tabindex="0" onclick="toggleCourse('${safeChap}')"><span>${escHtml(dn(chap))}${isRep ? meta(countMeta(chapters[chap])) : ''}</span><span>${addBtn}${nowBtn}${editBtn}${mergeBtn}▾</span></div>`);
+                    out.push(`<div class="chapter-header" role="button" tabindex="0" onclick="toggleCourse('${safeChap}')"><span>${escHtml(dn(chap))}${isRep ? meta(countMeta(chapters[chap])) : ''}</span><span>${addBtn}${nowBtn}${chGrpBtn}${editBtn}${mergeBtn}▾</span></div>`);
                     out.push(`<div id="${safeChap}" class="chapter-content" style="display: ${chExpanded ? 'block' : 'none'};">`);
                 }
 
@@ -1351,9 +1405,126 @@
                 if (showChapters) out.push('</div>');
             });
             out.push('</div>');
+            courseHtml[key] = out.splice(start).join('');
         }
-        list.innerHTML = out.join('');
+        let html = treeMode ? groupTreeHtml(grouped, courseHtml, listId)
+                                                : Object.keys(grouped).map(function(c) { return courseHtml[c]; }).join('');
+        list.innerHTML = html || ('<p class="empty-msg">' + tr("Nessuna variante presente.") + '</p>');
         updateVarSelUI();   // la lista si ridisegna spesso: tiene allineato il contatore
+    }
+
+    // Repertorio coi gruppi: gruppi e sottogruppi sopra i loro corsi e capitoli, poi i corsi fuori dai gruppi.
+    // Un gruppo vuoto si vede (appena creato va riempito), tranne mentre filtri per testo.
+    function groupTreeHtml(grouped, courseHtml, listId) {
+        let filtering = !!($('#rep-filter').val() || '').trim();
+        let courses = Object.keys(grouped), byGroup = {};
+        let keyGroup = function(k) { let i = k.indexOf(GROUP_SEP); return i < 0 ? '' : k.slice(0, i); };
+        courses.forEach(function(c) { (byGroup[keyGroup(c)] = byGroup[keyGroup(c)] || []).push(c); });
+        // col gruppo attivo: lui, i suoi sottogruppi e i gruppi che lo contengono (la strada per arrivarci)
+        let shown = groupPaths.filter(function(p) { return underGroup(p, focusGroup) || focusGroup.indexOf(p + '/') === 0; });
+        function node(p) {
+            let seen = {}, vs = [];   // una variante in due sottogruppi conta una volta
+            courses.forEach(function(c) { if (underGroup(keyGroup(c), p)) for (let ch in grouped[c]) grouped[c][ch].forEach(function(v) { if (!seen[v.id]) { seen[v.id] = 1; vs.push(v); } }); });
+            if (filtering && !vs.length) return '';
+            let safe = 'grp_' + p.replace(/[^a-zA-Z0-9]/g, '_') + '_' + listId;
+            let open = expandedCourses[safe] !== false;   // i gruppi partono aperti
+            let btn = function(fn, ico, label) { return `<button class="btn-delete" onclick="${fn}('${esc(p)}', event)" title="${label}" aria-label="${label}: ${escHtml(groupName(p))}"><i class="ico ${ico}"></i></button>`; };
+            let kids = shown.filter(function(x) { return groupParent(x) === p; });
+            return `<div class="group-header" role="button" tabindex="0" onclick="toggleCourse('${safe}')"><span><i class="ico i-folder"></i>${escHtml(groupName(p))}<span class="row-meta">${vs.length ? countMeta(vs) : tr("vuoto")}</span></span>`
+                + `<span>${btn('learnGroup', 'i-play', tr("Impara il gruppo"))}${btn('reviewNowGroup', 'i-clock', tr("Rendi ripassabili adesso le varianti del gruppo"))}${btn('newGroup', 'i-plus', tr("Nuovo sottogruppo"))}${btn('renameGroup', 'i-edit', tr("Rinomina il gruppo"))}${btn('dissolveGroup', 'i-x', tr("Sciogli il gruppo"))}▼</span></div>`
+                + `<div id="${safe}" class="group-content" style="display: ${open ? 'block' : 'none'};">`
+                + kids.map(node).join('') + (byGroup[p] || []).map(function(c) { return courseHtml[c]; }).join('') + '</div>';
+        }
+        return shown.filter(function(p) { return !groupParent(p); }).map(node).join('')
+             + (byGroup[''] || []).map(function(c) { return courseHtml[c]; }).join('');
+    }
+
+    function groupsPost(body) {
+        return $.ajax({
+            url: '/api/groups', type: 'POST', contentType: 'application/json', data: JSON.stringify(body),
+            success: function() { loadDueVariations(); },
+            error: function(x) { showToast((x.responseJSON && x.responseJSON.error) || tr("Errore: gruppi non aggiornati."), 'error'); }
+        });
+    }
+    function moveFocus(old, neu) {   // il gruppo attivo segue rinomina e scioglimento
+        if (!underGroup(focusGroup, old) || !focusGroup) return;
+        focusGroup = normGroup(neu + focusGroup.slice(old.length));
+        lsSet('focusGroup', focusGroup);
+    }
+    function newGroup(parent, event) {
+        if (event) event.stopPropagation();
+        uiPrompt(parent ? (tr("Nome del sottogruppo di") + ' "' + groupName(parent) + '":')
+                        : tr("Nome del gruppo. Con la barra crei anche un sottogruppo: Attivi/Siciliana."),
+                 '', { title: parent ? tr("Nuovo sottogruppo") : tr("Nuovo gruppo") }).then(function(name) {
+            if (name == null || !normGroup(name)) return;
+            groupsPost({ action: 'create', path: (parent ? parent + '/' : '') + name });
+        });
+    }
+    function renameGroup(path, event) {
+        event.stopPropagation();
+        uiPrompt(tr("Rinomina il gruppo") + ' "' + groupName(path) + '":', groupName(path), { title: tr("Rinomina il gruppo") }).then(function(name) {
+            if (name == null || !normGroup(name)) return;
+            let neu = normGroup((groupParent(path) ? groupParent(path) + '/' : '') + name);
+            if (neu !== path) groupsPost({ action: 'rename', old: path, new: neu }).done(function() { moveFocus(path, neu); });
+        });
+    }
+    function dissolveGroup(path, event) {
+        event.stopPropagation();
+        uiConfirm(tr("Sciogliere il gruppo") + ' "' + groupName(path) + '"? ' + tr("Corsi, capitoli e sottogruppi salgono di un livello: nessuna variante viene eliminata."),
+                  { title: tr("Sciogli il gruppo"), okText: tr("Sciogli") }).then(function(ok) {
+            if (ok) groupsPost({ action: 'delete', path: path }).done(function() { moveFocus(path, groupParent(path)); });
+        });
+    }
+    function reviewNowGroup(path, event) { reviewNow(null, null, event, path); }
+    // In quali gruppi sta un corso intero, o un solo capitolo (chap). Spunte: piu' gruppi insieme.
+    // Il capitolo resta comunque nel suo corso; i gruppi del corso valgono gia' per lui (spunte fisse).
+    function editGroups(course, chap, event) {
+        event.stopPropagation();
+        let viaCourse = chap ? (courseGroups[course] || []) : [];
+        let cur = chap ? ((chapterGroups[course] || {})[chap] || []) : (courseGroups[course] || []);
+        let checks = groupPaths.map(function(p) {
+            let fixed = viaCourse.indexOf(p) >= 0;
+            return [p, groupLabel(p) + (fixed ? ' · ' + tr("con tutto il corso") : ''), fixed || cur.indexOf(p) >= 0, fixed];
+        });
+        let msg = chap ? '"' + dn(chap) + '" · ' + dn(course) + '\n' + tr("Il capitolo resta anche nel suo corso.")
+                       : '"' + dn(course) + '"';
+        uiModal({ kind: 'prompt', title: chap ? tr("Gruppi del capitolo") : tr("Gruppi del corso"), message: msg, checks: checks,
+                  placeholder: tr("Nuovo gruppo (facoltativo), es. Attivi/Siciliana") }).then(function(r) {
+            if (!r) return;
+            let groups = r.checked.concat(normGroup(r.text) ? [normGroup(r.text)] : []);
+            groupsPost({ action: 'set', course: course, chapter: chap || null, groups: groups });
+        });
+    }
+
+    // Menu del gruppo attivo in alto: compare solo quando esiste almeno un gruppo
+    function renderFocusSel() {
+        let sel = document.getElementById('focus-sel');
+        sel.innerHTML = ('<option value="">' + escHtml(tr("Tutti i corsi")) + '</option>')
+            + groupPaths.map(function(p) { return '<option value="' + escHtml(p) + '">' + escHtml(groupLabel(p)) + '</option>'; }).join('');
+        sel.value = focusGroup;
+        sel.hidden = !groupPaths.length || currentArea !== 'corsi';
+        sel.classList.toggle('on', !!focusGroup);
+    }
+    function setFocus(g) {
+        focusGroup = g;
+        lsSet('focusGroup', g);
+        applyFocus();
+        _sidebarKind = null;   // la sidebar di sessione va ricostruita sul nuovo gruppo
+        let nav = $('#topnav .navlink.active').data('nav');
+        if (nav && nav !== 'repertorio') navTo(nav);   // la sezione aperta riparte sul gruppo scelto
+    }
+    function applyFocus() {
+        if (groupPaths.indexOf(focusGroup) < 0) focusGroup = '';   // gruppo sciolto o rinominato altrove
+        // learn/review ricalcolati dallo stato attuale (come fa /api/due), cosi' valgono anche dopo i ripassi
+        let rep = _allRep.filter(inFocus);
+        cachedLists = { learn: rep.filter(function(v) { return !isLearned(v); }),
+                        review: rep.filter(function(v) { return srsState(v).cls === 'srs-due'; }), repertoire: rep };
+        $('#rep-count').text(rep.length);
+        renderFocusSel();
+        renderRepertoire();
+        populateSearchCourses(rep);
+        highlightActiveVar();
+        updateDueBadge();
     }
 
     function populateSearchCourses(repertoire) {
@@ -1362,7 +1533,7 @@
         let sel = $('#search-course'), cur = sel.val();
         sel.html(('<option value="">' + tr("Tutti i corsi") + '</option>') + opts); sel.val(cur);
         let ex = $('#export-course'), curE = ex.val();
-        ex.html(('<option value="">' + tr("Tutto il repertorio") + '</option>') + opts); ex.val(curE);
+        ex.html(('<option value="">' + (focusGroup ? tr("Tutto il gruppo") : tr("Tutto il repertorio")) + '</option>') + opts); ex.val(curE);
         populateExportChapters();
     }
 
@@ -1373,7 +1544,7 @@
         let all = cachedLists.repertoire || [];
         let q = ($('#rep-filter').val() || '').trim().toLowerCase();
         let list = q ? all.filter(function(v) {
-            return ((v.title || '') + ' ' + (v.course || '') + ' ' + (v.chapter || '')).toLowerCase().indexOf(q) !== -1;
+            return ((v.title || '') + ' ' + (v.course || '') + ' ' + (v.chapter || '') + ' ' + varGroups(v).join(' ')).toLowerCase().indexOf(q) !== -1;
         }) : all;
         renderList(list, 'repertoire-list', 'read');
         let meta = $('#rep-filter-meta');
@@ -1422,6 +1593,7 @@
     }
     function toggleVarSel(id, on) {
         if (on) selectedIds.add(id); else selectedIds.delete(id);
+        $('.var-container[data-var-id="' + id + '"] .var-sel').prop('checked', on);   // la stessa linea puo' stare in piu' gruppi
         updateVarSelUI();
     }
     function clearVarSel() {
@@ -1447,6 +1619,7 @@
         else {
             let c = $('#export-course').val() || '';
             if (c) params.push('course=' + encodeURIComponent(c));
+            else if (focusGroup) params.push('group=' + encodeURIComponent(focusGroup));   // "Tutto il gruppo"
             if (one) {
                 // Fusione capitoli: si esporta solo quello che hai spuntato (piu' capitoli ->
                 // parametro chapter ripetuto, cosi' le virgole nei nomi non rompono nulla).
@@ -1478,17 +1651,14 @@
             let prev = globalVariantsMap;
             globalVariantsMap = {};
             data.repertoire.forEach(function(v) { let o = prev[v.id]; if (o && o.moves) v.moves = o.moves; globalVariantsMap[v.id] = v; });
-            let byId = function(id) { return globalVariantsMap[id]; };
-            cachedLists = { learn: data.learn.map(byId), review: data.review.map(byId), repertoire: data.repertoire };
-            $('#rep-count').text(data.repertoire.length);
+            _allRep = data.repertoire;
+            groupPaths = data.groups.paths.slice().sort(cmpGroup);
+            courseGroups = data.groups.courses;
+            chapterGroups = data.groups.chapters || {};
             // La sessione-corso lavora su uno snapshot: riallinealo ai dati freschi, altrimenti
             // le varianti appena imparate restano "•" invece di "✓" (e le eliminate restano).
             if (sessionList) sessionList = sessionList.map(function(v) { return globalVariantsMap[v.id]; }).filter(Boolean);
-            renderRepertoire();   // filtro-aware (learn/review-list erano id inesistenti: rimossi)
-            populateSearchCourses(data.repertoire);
-            highlightActiveVar();
-
-            updateDueBadge();
+            applyFocus();   // liste del gruppo attivo + repertorio, ricerca, badge
 
             // Empty state / onboarding nella vista Repertorio
             let isEmpty = data.repertoire.length === 0;
@@ -1594,7 +1764,7 @@
 
     function openStats() {
         setNavActive('stats');
-        $.get('/api/stats', function(s) { renderStats(s); showView('stats'); });
+        $.get('/api/stats', { group: focusGroup }, function(s) { renderStats(s); showView('stats'); });
     }
 
     function renderStats(s) {
@@ -1749,7 +1919,7 @@
         let myReq = ++_treeReq;
         $.ajax({
             url: '/api/tree', type: 'POST', contentType: 'application/json',
-            data: JSON.stringify({ path: explorePath, course: exploreCourse || null, perspective: explorePerspective }),
+            data: JSON.stringify({ path: explorePath, course: exploreCourse || null, group: focusGroup || null, perspective: explorePerspective }),
             success: function(d) { if (myReq === _treeReq) renderExplore(d); }   // scarta risposte obsolete
         });
     }
@@ -1778,13 +1948,13 @@
         $('#explore-meta').html(`${tr("Tratto")}: <b>${d.turn === 'w' ? tr("Bianco") : tr("Nero")}</b> · ${tr("raggiunta da")} <b>${d.reached_by}</b> ${d.reached_by === 1 ? tr("variante") : tr("varianti")}` + (d.transposition ? (' · <span style="color:var(--accent-orange)">' + tr("trasposizione") + '</span>') : '')
             + (d.is_hole ? ('<div class="hole-banner">⚠ ' + tr("Buco di copertura: tocca a te ma nessuna mossa preparata. Aggiungine una con l'editor.") + '</div>') : ''));
 
-        // continuazioni nel repertorio (ordinate per frequenza)
-        let maxCount = d.children.reduce((a, c) => Math.max(a, c.count), 1);
+        // continuazioni nel repertorio (ordinate per frequenza); la barra e' la quota, come il numero
         $('#explore-moves').html(d.children.length ? d.children.map(c => `
             <div class="exp-move" onclick="exploreGo('${c.uci}')" onmouseenter="expHover('${c.uci}')" onmouseleave="expHover()">
                 <span class="exp-san">${escHtml(c.san)}</span>
-                <span class="exp-bar-wrap"><span class="exp-bar" style="width:${Math.round(100 * c.count / maxCount)}%"></span></span>
-                <span class="exp-count">${c.count} · ${c.pct}%${stripCmds(c.comment) ? (' <span class="exp-cmt" title="' + tr("Mossa commentata") + '">✎</span>') : ''}</span>
+                <span class="exp-bar-wrap"><span class="exp-bar" style="width:${c.pct}%"></span></span>
+                <span class="exp-count">${c.count} · ${c.pct}%</span>
+                <span class="exp-flag">${stripCmds(c.comment) ? ('<i class="ico i-edit exp-cmt" title="' + tr("Mossa commentata") + '" aria-label="' + tr("Mossa commentata") + '"></i>') : ''}</span>
             </div>`).join('') : ('<div class="empty-msg">' + tr("Foglia: nessuna continuazione nel repertorio.") + '</div>'));
 
         // linee che terminano qui
@@ -1856,7 +2026,7 @@
     function loadTranspositions() {
         if ($('#transp-list').data('loaded')) return;
         $('#transp-list').html(('<div class="empty-msg">' + tr("Analisi in corso") + '…</div>'));
-        $.get('/api/transpositions', { course: exploreCourse || '', perspective: explorePerspective }, function(d) {
+        $.get('/api/transpositions', { course: exploreCourse || '', group: focusGroup, perspective: explorePerspective }, function(d) {
             $('#transp-list').data('loaded', true);
             if (!d.transpositions.length) { $('#transp-list').html(('<div class="empty-msg">' + tr("Nessuna trasposizione rilevata.") + '</div>')); return; }
             $('#transp-list').html(
@@ -2295,7 +2465,7 @@
         if (!fen) { showToast(tr("Inserisci un FEN o usa la posizione della scacchiera."), 'error'); return; }
         $.ajax({
             url: '/api/search_position', type: 'POST', contentType: 'application/json',
-            data: JSON.stringify({ fen: fen, course: $('#search-course').val() || null }),
+            data: JSON.stringify({ fen: fen, course: $('#search-course').val() || null, group: focusGroup || null }),
             success: function(res) { renderSearchResults(res.matches); }
         });
     }
@@ -2323,7 +2493,8 @@
             $.ajax({
                 url: '/api/import', type: 'POST', contentType: 'application/json',
                 data: JSON.stringify({ pgn: e.target.result, course: fileInput.files[0].name.replace(/\.[^/.]+$/, ""), perspective: perspectiveInput.value, tree: $('#pgn-tree').is(':checked') }),
-                success: function(res) { let msg = `${res.imported} ${tr("varianti importate")}` + (res.skipped ? ` · ${res.skipped} ${tr("linee saltate (mosse illegali)")}` : ''); showToast(msg, 'success'); fileInput.value = ""; loadDueVariations(); }
+                success: function(res) { let msg = `${res.imported} ${tr("varianti importate")}` + (res.skipped ? ` · ${res.skipped} ${tr("linee saltate (mosse illegali)")}` : ''); showToast(msg, 'success'); if (focusGroup) showToast(tr("I corsi nuovi sono fuori dai gruppi: li vedi con «Tutti i corsi» in alto."));   // filtrati dal gruppo attivo: sembrerebbero spariti
+                    fileInput.value = ""; loadDueVariations(); }
             });
         };
         reader.readAsText(fileInput.files[0]);
@@ -3140,8 +3311,6 @@
         if (w) _sbEl.style.width = w;
         if (h) _abEl.style.height = h;
         persistSize('explore-repbox', 'width');    // larghezza della colonna repertorio
-        persistSize('explore-moves', 'height');
-        persistSize('db-list', 'height');
     }
 
     $(document).ready(function() {

@@ -145,6 +145,13 @@ code { font-family: var(--font-mono); font-size: .92em; }
 #topbar .spacer { flex: 1; }
 #due-badge { font-size: var(--fs-xs); font-weight: 600; color: var(--accent-orange); background: var(--accent-orange-soft); padding: 4px 10px; border-radius: var(--radius-pill); font-variant-numeric: tabular-nums; }
 #due-badge.zero { display: none; }
+/* gruppo attivo: acceso quando lo studio e' ristretto a un gruppo di corsi */
+.focus-sel { max-width: 190px; height: 28px; padding: 0 26px 0 10px; font: inherit; font-size: var(--fs-xs); font-weight: 600; color: var(--text-dim); text-overflow: ellipsis; background: var(--bg-elev2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a877f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center / 12px; border: 1px solid transparent; border-radius: var(--radius-md); -webkit-appearance: none; appearance: none; cursor: pointer; transition: color .15s, background-color .15s; }
+.focus-sel:hover { color: var(--text-bright); }
+.focus-sel:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.focus-sel.on { color: var(--accent); background-color: var(--accent-soft); }
+.focus-sel option { color: var(--text-bright); background: var(--bg-card); font-weight: 500; }
+.focus-sel[hidden] { display: none; }
 .icon-btn { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--text-dim); background: transparent; border: 0; border-radius: var(--radius-md); cursor: pointer; transition: color .15s, background-color .15s; }
 .icon-btn:hover { color: var(--text-bright); background: var(--bg-elev2); }
 .icon-btn .ico { width: 17px; height: 17px; }
@@ -225,25 +232,32 @@ h2 > span:last-child { font-size: 9px; color: var(--text-faint); }
 .rep-filter-meta { display: none; margin: -4px 0 10px 2px; font-size: var(--fs-xs); color: var(--text-dim); }
 
 /* Albero corso > capitolo > variante: righe piatte, rientro, sfondo solo al passaggio */
-.course-header, .chapter-header, .var-container { display: flex; align-items: center; gap: 8px; border-radius: var(--radius-md); transition: background-color .12s; }
-.course-header { justify-content: space-between; margin-top: 2px; padding: 9px 10px; font-size: var(--fs-base); font-weight: 600; color: var(--text-bright); cursor: pointer; }
+.group-header, .course-header, .chapter-header, .var-container { display: flex; align-items: center; gap: 8px; border-radius: var(--radius-md); transition: background-color .12s; }
+.group-header, .course-header { justify-content: space-between; margin-top: 2px; padding: 9px 10px; font-size: var(--fs-base); font-weight: 600; color: var(--text-bright); cursor: pointer; }
 .chapter-header { justify-content: space-between; margin: 1px 0 1px 12px; padding: 7px 10px; font-size: var(--fs-sm); font-weight: 500; color: var(--text-main); cursor: pointer; }
-.course-header > span:first-child, .chapter-header > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.course-header > span:last-child, .chapter-header > span:last-child { flex-shrink: 0; display: flex; align-items: center; gap: 1px; font-size: 9px; color: var(--text-faint); }
+.group-header > span:first-child, .course-header > span:first-child, .chapter-header > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.group-header > span:last-child, .course-header > span:last-child, .chapter-header > span:last-child { flex-shrink: 0; display: flex; align-items: center; gap: 1px; font-size: 9px; color: var(--text-faint); }
 .chapter-header > span:last-child { font-size: 12px; }   /* il suo chevron (▾) e' un glifo piu' piccolo */
 .chapter-content { margin-left: 12px; }
 .var-container { margin: 1px 0 1px 12px; padding: 5px 10px; }
-.course-header:hover, .chapter-header:hover, .var-container:hover { background: var(--bg-elev2); }
+/* gruppi di corsi: cartella + filo di rientro, cosi' si legge a che livello sta ogni corso */
+.group-header .i-folder { margin-right: 8px; vertical-align: -2px; color: var(--accent); }
+.group-content { margin-left: 17px; padding-left: 6px; border-left: 1px solid var(--border-color); }
+.rep-tools { display: flex; gap: 8px; margin-bottom: 12px; }
+.rep-tools .rep-filter { flex: 1; min-width: 0; margin: 0; }
+.rep-tools .lichess-btn { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; height: auto; white-space: nowrap; }
+.group-header:hover, .course-header:hover, .chapter-header:hover, .var-container:hover { background: var(--bg-elev2); }
 .var-container.is-active { background: var(--active-bg); }
 .var-container.is-active .var-item { color: var(--text-bright); font-weight: 600; }
 .var-item { flex: 1; min-width: 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--text-main); cursor: pointer; overflow-wrap: anywhere; }
 .var-item:hover { color: var(--text-bright); }
 /* le azioni compaiono sulla riga che stai guardando (sempre visibili sul touch) */
-.course-header .btn-delete, .chapter-header .btn-delete, .var-container .btn-delete { opacity: 0; }
+.group-header .btn-delete, .course-header .btn-delete, .chapter-header .btn-delete, .var-container .btn-delete { opacity: 0; }
+.group-header:hover .btn-delete, .group-header:focus-within .btn-delete,
 .course-header:hover .btn-delete, .course-header:focus-within .btn-delete,
 .chapter-header:hover .btn-delete, .chapter-header:focus-within .btn-delete,
 .var-container:hover .btn-delete, .var-container:focus-within .btn-delete { opacity: 1; }
-@media (hover: none) { .course-header .btn-delete, .chapter-header .btn-delete, .var-container .btn-delete { opacity: 1; } }
+@media (hover: none) { .group-header .btn-delete, .course-header .btn-delete, .chapter-header .btn-delete, .var-container .btn-delete { opacity: 1; } }
 
 /* lato giocato (Bianco/Nero) dopo il nome */
 .row-meta { margin-left: 8px; font-size: var(--fs-xs); font-weight: 500; color: var(--text-faint); font-variant-numeric: tabular-nums; }
@@ -444,10 +458,12 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 .exp-move { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: var(--radius-sm); cursor: pointer; transition: background-color .12s; }
 .exp-move:hover { background: var(--bg-elev2); }
 .exp-san { min-width: 58px; font-weight: 600; color: var(--text-bright); }
-.exp-bar-wrap { flex: 1; height: 6px; background: var(--border-color); border-radius: 3px; overflow: hidden; }
+.exp-bar-wrap { flex: 1 1 40px; min-width: 0; height: 6px; background: var(--border-color); border-radius: 3px; overflow: hidden; }
 .exp-bar { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .25s ease; }
-.exp-count { min-width: 72px; text-align: right; white-space: nowrap; font-size: var(--fs-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
-.exp-cmt { color: var(--accent-orange); }
+/* colonna dei numeri a larghezza fissa: altrimenti "5251 · 93%" accorcia la barra della sua riga */
+.exp-count { flex: 0 0 auto; min-width: 84px; text-align: right; white-space: nowrap; font-size: var(--fs-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.exp-flag { flex: 0 0 14px; display: inline-flex; justify-content: center; }   /* posto fisso: la matita non sposta i numeri */
+.exp-cmt { width: 12px; height: 12px; color: var(--accent-orange); }
 .exp-end { padding: 7px 8px; font-size: var(--fs-sm); color: var(--text-main); border-radius: var(--radius-sm); cursor: pointer; }
 .exp-end:hover { color: var(--text-bright); background: var(--bg-elev2); }
 .hole-banner { margin-top: 8px; padding: 8px 10px; font-size: var(--fs-sm); font-weight: 500; color: var(--accent-red); background: var(--accent-red-soft); border-radius: var(--radius-md); }
@@ -481,25 +497,25 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 #explore-compare.split { flex-direction: row; flex-wrap: nowrap; }
 #explore-compare.split > .panel-box { flex: 1 1 240px; min-width: 0; padding: 14px; }
 /* Il primo box porta la larghezza (trascinabile dall'angolo), il secondo si prende il resto.
-   align-items di default = stretch: le due card finiscono alla stessa altezza. */
+   Altezze naturali (flex-start): ogni card e' alta quanto il suo contenuto, le liste scorrono oltre
+   il 60% dello schermo. Prima le card si allungavano alla pari e le liste avevano altezza e maniglia
+   proprie: spazio vuoto sotto poche mosse e una maniglia a meta' card. */
+#explore-compare.split { align-items: flex-start; }
 #explore-compare.split > #explore-repbox { flex: 0 1 auto; width: 46%; min-width: 200px; max-width: 58%; resize: horizontal; overflow: hidden; }
-/* Stessa altezza per le due liste: il database ne ha 12 a inizio partita, il repertorio 3,
-   e senza questo una colonna sbucava sotto l'altra. Trascinabili in verticale. */
-#explore-compare.split #explore-moves, #explore-compare.split #db-list { height: 46vh; max-height: none; }
-#explore-moves, #db-list { max-height: 48vh; overflow: auto; resize: vertical; }
-/* Le misure trascinate valgono solo da affiancati: incolonnati (o database chiuso) tornano fluide */
+#explore-moves, #db-list { max-height: 60vh; overflow: auto; }
+/* La larghezza trascinata vale solo da affiancati: incolonnati (o database chiuso) torna fluida */
 #explore-compare:not(.split) > .panel-box { width: auto !important; }
-#explore-compare:not(.split) #explore-moves, #explore-compare:not(.split) #db-list { height: auto !important; }
 @media (max-width: 1050px) {
-    #explore-compare.split { flex-direction: column; }
+    #explore-compare.split { flex-direction: column; align-items: stretch; }
     #explore-compare.split > .panel-box { width: auto !important; max-width: 100%; }
-    #explore-compare.split #explore-moves, #explore-compare.split #db-list { height: auto !important; max-height: 48vh; }
 }
 /* database Lichess (opening explorer) */
 #db-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 #db-controls .import-select { margin-top: 0; width: auto; flex: 1 1 130px; min-width: 0; }   /* min-width: 0 = si stringono invece di far scrollare il pannello */
 /* min-width: 0 = stringendo la colonna sparisce la barra, non i numeri (che contano di piu') */
-.db-bar { flex: 1 1 40px; min-width: 0; display: flex; height: 6px; background: var(--border-color); border-radius: 3px; overflow: hidden; }
+/* bordo sottile: in ogni tema si vede dove finisce la barra (il nero spariva sul fondo scuro e
+   le barre sembravano lunghe diverse; il bianco spariva sul tema chiaro) */
+.db-bar { flex: 1 1 40px; min-width: 0; display: flex; height: 6px; background: var(--border-color); border-radius: 3px; overflow: hidden; box-shadow: 0 0 0 1px var(--border-strong); }
 .db-bar i { display: block; height: 100%; }
 .db-w { background: #dcd9d1; }
 .db-d { background: #9a978f; }
@@ -640,6 +656,9 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 .modal-title { margin-bottom: 8px; font-size: var(--fs-lg); font-weight: 600; color: var(--text-bright); }
 .modal-msg { font-size: var(--fs-base); line-height: 1.55; color: var(--text-main); }
 .modal-input { margin-top: 12px; }
+.modal-checks { display: flex; flex-direction: column; gap: 2px; max-height: 40vh; overflow-y: auto; margin-top: 12px; }
+.modal-checks .exp-ch { padding: 4px 0; font-size: var(--fs-sm); }
+.modal-checks label:has(input:disabled) { color: var(--text-dim); cursor: default; }
 .modal-hint { margin-top: 10px; font-size: var(--fs-xs); color: var(--text-faint); }
 .modal-hint.shake { color: var(--accent-red); animation: mshake .32s; }
 @keyframes mshake { 0%,100% { transform: none; } 20%,60% { transform: translateX(-5px); } 40%,80% { transform: translateX(5px); } }
@@ -679,6 +698,8 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
     .area-switch button { padding: 5px 8px; }
     .board-actions { gap: 4px; }
     .lichess-btn { padding: 0 9px; }
+    .focus-sel { max-width: 130px; }
+    .group-content { margin-left: 8px; padding-left: 2px; }   /* annidati: il rientro non si mangia il nome */
 }
 
 /* Schermi touch: iOS ingrandisce la pagina sui campi sotto i 16px; dita al posto del mouse */

@@ -157,6 +157,62 @@ def load_personal():
 def save_personal(p):
     save_data(p, PERSONAL_FILE)
 
+# ===== Gruppi di corsi: percorsi annidati "Attivi/Siciliana", in personal.json =====
+# Un gruppo e' una RACCOLTA da studiare a parte: corsi interi e singoli capitoli, anche di corsi
+# diversi (es. il repertorio di adesso). Non sposta niente: un capitolo resta nel suo corso e puo'
+# stare in piu' gruppi.
+# groups = {'paths': [tutti i gruppi, anche vuoti], 'courses': {corso: [percorsi]},
+#           'chapters': {corso: {capitolo: [percorsi]}}}
+def _norm_group(path):
+    return '/'.join(s.strip() for s in str(path or '').split('/') if s.strip())
+
+def _in_group(g, group):   # g dentro group (sottogruppi compresi)
+    return g == group or g.startswith(group + '/')
+
+def _glist(x):   # lista di gruppi pulita; una stringa sola = formato della prima versione
+    return sorted(set(g for g in (_norm_group(y) for y in ([x] if isinstance(x, str) else x or [])) if g))
+
+def load_groups(p=None):
+    g = (p or load_personal()).get('groups') or {}
+    return {'paths': list(g.get('paths') or []),
+            'courses': {c: _glist(x) for c, x in (g.get('courses') or {}).items()},
+            'chapters': {c: {ch: _glist(x) for ch, x in m.items()} for c, m in (g.get('chapters') or {}).items()}}
+
+def save_groups(p, gr):
+    courses = {c: _glist(x) for c, x in gr['courses'].items()}
+    courses = {c: x for c, x in courses.items() if x}
+    chapters = {c: {ch: _glist(x) for ch, x in m.items()} for c, m in gr['chapters'].items()}
+    chapters = {c: {ch: x for ch, x in m.items() if x} for c, m in chapters.items()}
+    chapters = {c: m for c, m in chapters.items() if m}
+    paths = set(gr['paths']) | {g for x in courses.values() for g in x} | {g for m in chapters.values() for x in m.values() for g in x}
+    for x in list(paths):   # ogni gruppo porta con se' i suoi antenati: "A/B" senza "A" non si mostra
+        parts = x.split('/')
+        paths.update('/'.join(parts[:i]) for i in range(1, len(parts)))
+    paths.discard('')
+    p['groups'] = {'paths': sorted(paths), 'courses': courses, 'chapters': chapters}
+    save_personal(p)
+
+def course_scope(course=None, group=None):
+    """Cosa filtrare: un corso, un gruppo coi sottogruppi, o tutto (None). Per un gruppo:
+       (corsi dentro, capitoli (corso, capitolo) dentro). Hashable: fa da chiave della cache
+       dell'albero, e cambia da sola quando cambiano i gruppi."""
+    if course:
+        return (frozenset([course]), frozenset())
+    group = _norm_group(group)
+    if not group:
+        return None
+    gr = load_groups()
+    inside = lambda x: any(_in_group(g, group) for g in x)
+    return (frozenset(c for c, x in gr['courses'].items() if inside(x)),
+            frozenset((c, ch) for c, m in gr['chapters'].items() for ch, x in m.items() if inside(x)))
+
+def in_scope(v, scope):
+    if scope is None:
+        return True
+    courses, chapters = scope
+    course = v.get('course') or 'Varie'
+    return course in courses or (course, v.get('chapter') or 'Generale') in chapters
+
 def derive_chapter(title):
     # Deduce un sottocapitolo dal titolo grezzo del PGN (Chessable-style)
     t = title or ""
@@ -463,7 +519,47 @@ def get_due():
         elif datetime.fromisoformat(vdata['srs']['next_review']) <= now:
             review.append(vid)
 
-    return jsonify({"learn": learn, "review": review, "repertoire": repertoire})
+    return jsonify({"learn": learn, "review": review, "repertoire": repertoire, "groups": load_groups()})
+
+@app.route('/api/groups', methods=['POST'])
+def api_groups():
+    """action: create (path) | set (course, [chapter], groups: i gruppi di quel corso o capitolo) |
+       rename (old, new) | delete (path: il gruppo si scioglie, cio' che conteneva sale di un livello)."""
+    req = request.get_json(silent=True) or {}
+    action = req.get('action')
+    p = load_personal()
+    gr = load_groups(p)
+    if action == 'create':
+        path = _norm_group(req.get('path'))
+        if not path:
+            return jsonify({"success": False, "error": tr("Nome non valido")}), 400
+        gr['paths'].append(path)
+    elif action == 'set':
+        course = req.get('course')
+        groups = req.get('groups')
+        if not isinstance(course, str) or not course or not isinstance(groups, list):
+            return jsonify({"success": False, "error": tr("Corso mancante.")}), 400
+        groups = _glist(x for x in groups if isinstance(x, str))
+        if req.get('chapter'):
+            gr['chapters'].setdefault(course, {})[str(req['chapter'])] = groups
+        else:
+            gr['courses'][course] = groups
+    elif action in ('rename', 'delete'):
+        old = _norm_group(req.get('old') if action == 'rename' else req.get('path'))
+        new = _norm_group(req.get('new')) if action == 'rename' else old.rpartition('/')[0]
+        if not old or (action == 'rename' and (not new or _in_group(new, old))):
+            return jsonify({"success": False, "error": tr("Nome non valido")}), 400
+        def move(g):   # sciolto: new = genitore, quindi corsi e sottogruppi salgono di un livello
+            if g == old:
+                return new
+            return _norm_group(new + g[len(old):]) if g.startswith(old + '/') else g
+        gr['paths'] = [move(x) for x in gr['paths'] if not (action == 'delete' and x == old)]
+        gr['courses'] = {c: [move(g) for g in x] for c, x in gr['courses'].items()}
+        gr['chapters'] = {c: {ch: [move(g) for g in x] for ch, x in m.items()} for c, m in gr['chapters'].items()}
+    else:
+        return jsonify({"success": False, "error": "action?"}), 400
+    save_groups(p, gr)
+    return jsonify({"success": True, "groups": load_groups(p)})
 
 @app.route('/api/variation', methods=['GET'])
 def get_variation():
@@ -512,11 +608,12 @@ def review_now():
        capitolo): utile per ripassare una linea prima di un torneo senza aspettare la scadenza.
        Non tocca rep/ease/interval -> la cadenza successiva resta quella dell'algoritmo."""
     req = request.get_json(silent=True) or {}
-    course = req.get('course')
+    course = req.get('course') if isinstance(req.get('course'), str) else None
     chapter = req.get('chapter') or None
     # ids: varianti precise (dalle partite: le linee che hai dimenticato giocando)
     ids = set(x for x in req.get('ids') if isinstance(x, str)) if isinstance(req.get('ids'), list) else None
-    if not ids and (not isinstance(course, str) or not course):
+    scope = course_scope(course, req.get('group'))
+    if not ids and scope is None:
         return jsonify({"success": False, "error": tr("Corso mancante.")}), 400
 
     data = load_data()
@@ -526,7 +623,7 @@ def review_now():
         if ids:
             if vid not in ids:
                 continue
-        elif (v.get('course') or 'Varie') != course:
+        elif not in_scope(v, scope):
             continue
         if chapter and (v.get('chapter') or 'Generale') != chapter:
             continue
@@ -568,11 +665,16 @@ def delete_course():
         del data[vid]
 
     save_data(data)
+    p = load_personal(); gr = load_groups(p)
+    if gr['courses'].pop(course, None) is not None or gr['chapters'].pop(course, None) is not None:
+        save_groups(p, gr)
     return jsonify({"success": True, "deleted": len(to_del)})
 
 @app.route('/api/stats', methods=['GET'])
 def stats():
-    data = load_data()
+    everything = load_data()
+    scope = course_scope(None, request.args.get('group'))   # statistiche di un solo gruppo
+    data = {k: v for k, v in everything.items() if in_scope(v, scope)}
     now = datetime.now()
     today = now.date()
 
@@ -677,7 +779,9 @@ def stats():
     by_course_list = sorted(by_course.values(), key=lambda x: x['total'], reverse=True)
     by_color_list = [by_color[k] for k in ('white', 'black') if k in by_color]
 
-    for e in load_personal()['endgames'].values():
+    # la serie e' tua, non del gruppo: contano anche finali e corsi fuori dal gruppo
+    others = [v for v in everything.values() if not in_scope(v, scope)]
+    for e in list(load_personal()['endgames'].values()) + others:
         for h in (e.get('stats') or {}).get('history', []):
             try:
                 study_days.add(datetime.fromisoformat(h['date']).date())
@@ -726,6 +830,7 @@ def rename_chapter():
             v['chapter'] = new
             n += 1
     save_data(data)
+    _chapter_group_moved(course, old, new)
     return jsonify({"success": True, "updated": n})
 
 @app.route('/api/set_course', methods=['POST'])
@@ -754,6 +859,14 @@ def rename_course():
             v['course'] = new
             n += 1
     save_data(data)
+    p = load_personal(); gr = load_groups(p)
+    if old in gr['courses'] or old in gr['chapters']:   # il corso rinominato resta nei suoi gruppi
+        if old in gr['courses']:
+            gr['courses'][new] = gr['courses'].get(new, []) + gr['courses'].pop(old)
+        for ch, x in gr['chapters'].pop(old, {}).items():
+            m = gr['chapters'].setdefault(new, {})
+            m[ch] = m.get(ch, []) + x
+        save_groups(p, gr)
     return jsonify({"success": True, "updated": n})
 
 @app.route('/api/merge_chapter', methods=['POST'])
@@ -773,13 +886,24 @@ def merge_chapter():
             v['chapter'] = dst
             n += 1
     save_data(data)
+    _chapter_group_moved(course, src, None)   # le sue linee prendono i gruppi del capitolo di arrivo
     return jsonify({"success": True, "updated": n})
+
+def _chapter_group_moved(course, old, new):
+    """I gruppi di un capitolo rinominato lo seguono (new); unito a un altro (new None) spariscono."""
+    p = load_personal(); gr = load_groups(p)
+    m = gr['chapters'].get(course) or {}
+    if old in m:
+        g = m.pop(old)
+        if new:
+            m[new] = m.get(new, []) + g
+        save_groups(p, gr)
 
 @app.route('/api/search_position', methods=['POST'])
 def search_position():
     req = request.get_json(silent=True) or {}
     fen = (req.get('fen') or '').strip()
-    course = req.get('course')
+    scope = course_scope(req.get('course'), req.get('group'))
     if not fen:
         return jsonify({"matches": []})
     target = fen.split(' ')[0]   # solo disposizione pezzi
@@ -787,7 +911,7 @@ def search_position():
     data = load_data()
     matches = []
     for vid, v in data.items():
-        if course and (v.get('course') or 'Varie') != course:
+        if not in_scope(v, scope):
             continue
         try:
             board = chess.Board(v['startFen']) if v.get('startFen') else chess.Board()
@@ -830,8 +954,9 @@ def _pos_key(board):
 
 def _data_sig(data):
     # Cio' che conta per l'albero: quali varianti (l'id e' l'hash delle mosse), con che corso,
-    # colore, titolo. Un ripasso cambia solo srs/statistiche e l'albero resta valido.
-    return hash(tuple((vid, v.get('course'), v.get('perspective'), v.get('title'), v.get('startFen'))
+    # capitolo (i gruppi filtrano anche per capitolo), colore, titolo. Un ripasso cambia solo
+    # srs/statistiche e l'albero resta valido.
+    return hash(tuple((vid, v.get('course'), v.get('chapter'), v.get('perspective'), v.get('title'), v.get('startFen'))
                       for vid, v in data.items()))
 
 def _board_for(v):
@@ -840,10 +965,10 @@ def _board_for(v):
     except Exception:
         return chess.Board()
 
-def _build_index(course=None, perspective=None):
+def _build_index(scope=None, perspective=None):
     """children[key][uci] = {uci,san,count,comment,sample_var_id}; reach[key] = {by_var:{vid:ply},
-       paths:set, owner_moves:set, fen, turn}; ends[key] = [vid]. Filtrabile per corso/colore;
-       cache per (mtime, corso, colore) — un albero separato per ogni combinazione."""
+       paths:set, owner_moves:set, fen, turn}; ends[key] = [vid]. Filtrabile per corsi (course_scope) e colore;
+       cache per (mtime, corsi, colore) — un albero separato per ogni combinazione."""
     try:
         mtime = os.path.getmtime(DATA_FILE)
     except OSError:
@@ -854,14 +979,14 @@ def _build_index(course=None, perspective=None):
         if sig != _index_cache['sig']:
             _index_cache['sig'] = sig
             _index_cache['by_filter'] = {}
-    fkey = (course or '', perspective or '')
+    fkey = (scope, perspective or '')
     if fkey in _index_cache['by_filter']:
         return _index_cache['by_filter'][fkey]
 
     data = load_data()
     children, reach, ends = {}, {}, {}
     for vid, v in data.items():
-        if course and (v.get('course') or 'Varie') != course:
+        if not in_scope(v, scope):
             continue
         if perspective and (v.get('perspective') or 'white') != perspective:
             continue
@@ -910,9 +1035,8 @@ def _build_index(course=None, perspective=None):
 def api_tree():
     req = request.get_json(silent=True) or {}
     path = req.get('path') if isinstance(req.get('path'), list) else []
-    course = req.get('course') or None
     perspective = req.get('perspective') if req.get('perspective') in ('white', 'black') else None
-    idx = _build_index(course, perspective)
+    idx = _build_index(course_scope(req.get('course'), req.get('group')), perspective)
 
     board = chess.Board()
     applied = []
@@ -949,11 +1073,10 @@ def api_tree():
 
 @app.route('/api/transpositions', methods=['GET'])
 def api_transpositions():
-    course = request.args.get('course') or None
     perspective = request.args.get('perspective')
     if perspective not in ('white', 'black'):
         perspective = None
-    idx = _build_index(course, perspective)
+    idx = _build_index(course_scope(request.args.get('course'), request.args.get('group')), perspective)
     data = idx['data']
     items = []
     for key, r in idx['reach'].items():
@@ -1292,6 +1415,8 @@ def export_pgn():
        onechapter=1 (implica merge) -> ignora anche il capitolo nel raggruppamento:
        tutto il corso finisce in UN unico albero/capitolo."""
     course = request.args.get('course') or None
+    group = _norm_group(request.args.get('group'))
+    sel = course_scope(course, group)
     chapters = set(x for x in request.args.getlist('chapter') if x)   # ripetibile: piu' capitoli
     ids = set(x for x in (request.args.get('ids') or '').split(',') if x)
     strip = request.args.get('strip') in ('1', 'true', 'yes')
@@ -1304,7 +1429,7 @@ def export_pgn():
     for vid, v in data.items():
         if ids and vid not in ids:
             continue
-        if course and (v.get('course') or 'Varie') != course:
+        if not in_scope(v, sel):
             continue
         if chapters and (v.get('chapter') or 'Generale') not in chapters:
             continue
@@ -1397,7 +1522,7 @@ def export_pgn():
     if chapters:
         scope = (course or tr('corso')) + '_' + (sorted(chapters)[0] if len(chapters) == 1 else tr('%dcapitoli') % len(chapters))
     else:
-        scope = course or (tr('selezione') if ids else tr('tutto'))
+        scope = course or group or (tr('selezione') if ids else tr('tutto'))
     if merge:
         scope += '_' + tr('albero')
     safe = re.sub(r'[^A-Za-z0-9._-]+', '_', scope)[:60]
