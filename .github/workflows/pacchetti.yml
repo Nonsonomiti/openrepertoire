@@ -81,8 +81,17 @@ jobs:
         with:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
-      - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+
+  # Un solo job crea la release con tutti i pacchetti: quattro job in parallelo
+  # si contendevano la creazione ("Too many retries" su v1.1.1)
+  release:
+    needs: pacchetto
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
         with:
-          files: ${{ matrix.asset }}
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: OpenRepertoire-*
