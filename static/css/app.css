@@ -656,6 +656,7 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 .modal-title { margin-bottom: 8px; font-size: var(--fs-lg); font-weight: 600; color: var(--text-bright); }
 .modal-msg { font-size: var(--fs-base); line-height: 1.55; color: var(--text-main); }
 .modal-input { margin-top: 12px; }
+.modal-checks-head { margin: 12px 0 -6px; }
 .modal-checks { display: flex; flex-direction: column; gap: 2px; max-height: 40vh; overflow-y: auto; margin-top: 12px; }
 .modal-checks .exp-ch { padding: 4px 0; font-size: var(--fs-sm); }
 .modal-checks label:has(input:disabled) { color: var(--text-dim); cursor: default; }

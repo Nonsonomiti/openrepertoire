@@ -668,6 +668,24 @@
     let groupPaths = [], courseGroups = {}, chapterGroups = {}, focusGroup = lsGet('focusGroup') || '';
     const GROUP_SEP = '\u0001';   // separa gruppo e corso nelle chiavi di renderList
     let _allRep = [];   // repertorio completo dell'ultimo /api/due: il filtro si riapplica senza riscaricare
+    let _chMap = null;   // corso -> capitoli in ordine (da _allRep, ricalcolato quando cambia)
+    function courseChapters(course) {
+        if (!_chMap) {
+            _chMap = {};
+            let seen = {};
+            _allRep.forEach(function(v) {
+                let c = v.course || 'Varie', ch = v.chapter || 'Generale', k = c + GROUP_SEP + ch;
+                if (!seen[k]) { seen[k] = 1; (_chMap[c] = _chMap[c] || []).push(ch); }
+            });
+        }
+        return _chMap[course] || [];
+    }
+    function chaptersIn(course, g) {   // capitoli del corso che stanno nel gruppo g (tutti se c'e' il corso intero)
+        let all = courseChapters(course);
+        if ((courseGroups[course] || []).indexOf(g) >= 0) return all;
+        let m = chapterGroups[course] || {};
+        return all.filter(function(ch) { return (m[ch] || []).indexOf(g) >= 0; });
+    }
     function underGroup(g, group) { return !group || g === group || g.indexOf(group + '/') === 0; }
     // gruppi di una variante: quelli del suo corso piu' quelli del suo capitolo
     function varGroups(v) { let c = v.course || 'Varie', m = chapterGroups[c]; return (courseGroups[c] || []).concat((m && m[v.chapter || 'Generale']) || []); }
@@ -932,6 +950,11 @@
             let checks = opts.checks ? $('<div class="modal-checks"></div>').html(opts.checks.map(function(c) {
                 return '<label class="exp-ch"><input type="checkbox" value="' + escHtml(c[0]) + '"' + (c[2] ? ' checked' : '') + (c[3] ? ' disabled' : '') + '> ' + escHtml(c[1]) + '</label>';
             }).join('')) : null;
+            if (checks && opts.checkAll) {   // liste lunghe (capitoli): spunta o togli tutto in un clic
+                let all = $('<button type="button" class="btn-delete"></button>').text(tr("tutti")).on('click', function() { checks.find('input:not(:disabled)').prop('checked', true); });
+                let none = $('<button type="button" class="btn-delete"></button>').text(tr("nessuno")).on('click', function() { checks.find('input:not(:disabled)').prop('checked', false); });
+                body.append($('<div class="exp-ch-head modal-checks-head"></div>').append($('<span></span>').text(opts.checks.length + ' ' + tr("capitoli")), $('<span></span>').append(all, none)));
+            }
             if (checks) body.append(checks);
             if (isPrompt) { input = $('<input class="import-select modal-input" autocomplete="off">').val(opts.defaultValue || '').attr('placeholder', opts.placeholder || null); body.append(input); }
             let hint = null;
@@ -1363,8 +1386,13 @@
             let grpBtn = isRep ? `<button class="btn-delete" onclick="editGroups('${esc(course)}', null, event)" title="${tr("Gruppi del corso")}" aria-label="${tr("Gruppi del corso")} ${escHtml(course)}"><i class="ico i-folder"></i></button>` : '';
             let delBtn = isRep ? `<button class="btn-delete" onclick="deleteCourse('${esc(course)}', event)" title="${tr("Elimina corso")}" aria-label="${tr("Elimina il corso")} ${escHtml(course)}"><i class="ico i-trash"></i></button>` : '';
             let cNowBtn = isRep ? `<button class="btn-delete" onclick="reviewNow('${esc(course)}', null, event)" title="${tr("Rendi ripassabili adesso tutte le varianti del corso")}" aria-label="${tr("Rendi ripassabile adesso il corso")} ${escHtml(course)}"><i class="ico i-clock"></i></button>` : '';
-            let cMeta = [courseSide ? sideName(courseSide) : '', isRep ? countMeta(all) : ''].filter(Boolean).join(' · ');
-            out.push(`<div class="course-header" role="button" tabindex="0" onclick="toggleCourse('${safeCourse}')"><span>${escHtml(dn(course))}${meta(cMeta)}</span><span>${learnBtn}${cNowBtn}${grpBtn}${cRenameBtn}${delBtn}▼</span></div>`);
+            // dentro un gruppo: quanti capitoli del corso ci stanno, e il pulsante per sceglierli
+            let gpath = key.indexOf(GROUP_SEP) < 0 ? '' : key.slice(0, key.indexOf(GROUP_SEP));
+            let nIn = gpath ? chaptersIn(course, gpath).length : 0, nAll = gpath ? courseChapters(course).length : 0;
+            let partial = (gpath && nIn < nAll) ? nIn + ' ' + tr("di") + ' ' + nAll + ' ' + tr("capitoli") : '';
+            let chSelBtn = gpath ? `<button class="btn-delete" onclick="editGroupChapters('${esc(course)}', '${esc(gpath)}', event)" title="${tr("Capitoli in questo gruppo")}" aria-label="${tr("Capitoli in questo gruppo")}: ${escHtml(course)}"><i class="ico i-check"></i></button>` : '';
+            let cMeta = [courseSide ? sideName(courseSide) : '', isRep ? countMeta(all) : '', partial].filter(Boolean).join(' · ');
+            out.push(`<div class="course-header" role="button" tabindex="0" onclick="toggleCourse('${safeCourse}')"><span>${escHtml(dn(course))}${meta(cMeta)}</span><span>${learnBtn}${cNowBtn}${chSelBtn}${grpBtn}${cRenameBtn}${delBtn}▼</span></div>`);
             out.push(`<div id="${safeCourse}" class="course-content" style="display: ${cExpanded ? 'block' : 'none'};">`);
 
             let showChapters = isRep || chapterKeys.length > 1;
@@ -1476,23 +1504,62 @@
         });
     }
     function reviewNowGroup(path, event) { reviewNow(null, null, event, path); }
-    // In quali gruppi sta un corso intero, o un solo capitolo (chap). Spunte: piu' gruppi insieme.
-    // Il capitolo resta comunque nel suo corso; i gruppi del corso valgono gia' per lui (spunte fisse).
+    // Riscrive i gruppi di un corso: in ogni gruppo di `sets` ({gruppo: [capitoli]}) ci vanno
+    // esattamente quei capitoli. Tutti = il corso intero (vale anche per i capitoli che arriveranno),
+    // nessuno = fuori dal gruppo. Gli altri gruppi del corso restano come sono.
+    function saveCourseGroups(course, sets) {
+        let all = courseChapters(course), m = chapterGroups[course] || {};
+        let keep = function(g) { return !Object.prototype.hasOwnProperty.call(sets, g); };
+        let whole = (courseGroups[course] || []).filter(keep), ch = {};
+        all.forEach(function(c) { ch[c] = (m[c] || []).filter(keep); });
+        Object.keys(sets).forEach(function(g) {
+            if (sets[g].length && sets[g].length === all.length) whole.push(g);
+            else sets[g].forEach(function(c) { ch[c].push(g); });
+        });
+        return groupsPost({ action: 'set', course: course, groups: whole, chapters: ch });
+    }
+    // In quali gruppi sta un corso, o un solo capitolo (chap). Spunte: piu' gruppi insieme. Il corso
+    // resta comunque al suo posto; togliere un capitolo da un gruppo dove c'e' il corso intero lascia
+    // nel gruppo tutti gli altri capitoli.
     function editGroups(course, chap, event) {
         event.stopPropagation();
-        let viaCourse = chap ? (courseGroups[course] || []) : [];
-        let cur = chap ? ((chapterGroups[course] || {})[chap] || []) : (courseGroups[course] || []);
-        let checks = groupPaths.map(function(p) {
-            let fixed = viaCourse.indexOf(p) >= 0;
-            return [p, groupLabel(p) + (fixed ? ' · ' + tr("con tutto il corso") : ''), fixed || cur.indexOf(p) >= 0, fixed];
+        let all = courseChapters(course), whole = courseGroups[course] || [];
+        let was = {}, checks = groupPaths.map(function(p) {
+            let inside = chaptersIn(course, p);
+            was[p] = chap ? inside.indexOf(chap) >= 0 : inside.length > 0;
+            let note = chap ? (whole.indexOf(p) >= 0 ? ' · ' + tr("con tutto il corso") : '')
+                            : (inside.length && inside.length < all.length ? ' · ' + inside.length + ' ' + tr("di") + ' ' + all.length + ' ' + tr("capitoli") : '');
+            return [p, groupLabel(p) + note, was[p], false];
         });
         let msg = chap ? '"' + dn(chap) + '" · ' + dn(course) + '\n' + tr("Il capitolo resta anche nel suo corso.")
                        : '"' + dn(course) + '"';
         uiModal({ kind: 'prompt', title: chap ? tr("Gruppi del capitolo") : tr("Gruppi del corso"), message: msg, checks: checks,
                   placeholder: tr("Nuovo gruppo (facoltativo), es. Attivi/Siciliana") }).then(function(r) {
             if (!r) return;
-            let groups = r.checked.concat(normGroup(r.text) ? [normGroup(r.text)] : []);
-            groupsPost({ action: 'set', course: course, chapter: chap || null, groups: groups });
+            let now = {}, sets = {};
+            r.checked.forEach(function(p) { now[p] = true; });
+            let nuovo = normGroup(r.text);
+            if (nuovo) now[nuovo] = true;
+            Object.keys(was).concat(nuovo ? [nuovo] : []).forEach(function(p) {
+                if (!!was[p] === !!now[p]) return;   // non toccato: un corso a meta' resta a meta'
+                let inside = chaptersIn(course, p);
+                sets[p] = chap ? (now[p] ? inside.concat([chap]) : inside.filter(function(c) { return c !== chap; }))
+                               : (now[p] ? all : []);
+            });
+            if (Object.keys(sets).length) saveCourseGroups(course, sets);
+        });
+    }
+    // Dal corso dentro un gruppo: quali dei suoi capitoli ci stanno (es. 80 qui e 20 in un altro gruppo)
+    function editGroupChapters(course, g, event) {
+        event.stopPropagation();
+        let inside = chaptersIn(course, g);
+        uiModal({ kind: 'confirm', title: tr("Capitoli in questo gruppo"), okText: tr("Salva"), checkAll: true,
+                  message: '"' + dn(course) + '" · ' + groupLabel(g) + '\n' + tr("Spunta i capitoli che fanno parte del gruppo: il corso resta comunque al suo posto."),
+                  checks: courseChapters(course).map(function(ch) { return [ch, dn(ch), inside.indexOf(ch) >= 0, false]; }) }).then(function(r) {
+            if (!r) return;
+            let sets = {};
+            sets[g] = r.checked;
+            saveCourseGroups(course, sets);
         });
     }
 
@@ -1652,6 +1719,7 @@
             globalVariantsMap = {};
             data.repertoire.forEach(function(v) { let o = prev[v.id]; if (o && o.moves) v.moves = o.moves; globalVariantsMap[v.id] = v; });
             _allRep = data.repertoire;
+            _chMap = null;
             groupPaths = data.groups.paths.slice().sort(cmpGroup);
             courseGroups = data.groups.courses;
             chapterGroups = data.groups.chapters || {};

@@ -523,7 +523,8 @@ def get_due():
 
 @app.route('/api/groups', methods=['POST'])
 def api_groups():
-    """action: create (path) | set (course, [chapter], groups: i gruppi di quel corso o capitolo) |
+    """action: create (path) | set (course, groups: gruppi del corso intero, [chapters: {capitolo: gruppi}
+       che sostituisce quelli del corso] | [chapter]: i gruppi di quel solo capitolo) |
        rename (old, new) | delete (path: il gruppo si scioglie, cio' che conteneva sale di un livello)."""
     req = request.get_json(silent=True) or {}
     action = req.get('action')
@@ -536,14 +537,18 @@ def api_groups():
         gr['paths'].append(path)
     elif action == 'set':
         course = req.get('course')
-        groups = req.get('groups')
-        if not isinstance(course, str) or not course or not isinstance(groups, list):
+        groups, chapters = req.get('groups'), req.get('chapters')
+        if not isinstance(course, str) or not course or not isinstance(groups, list) \
+                or not isinstance(chapters, (dict, type(None))):
             return jsonify({"success": False, "error": tr("Corso mancante.")}), 400
         groups = _glist(x for x in groups if isinstance(x, str))
         if req.get('chapter'):
             gr['chapters'].setdefault(course, {})[str(req['chapter'])] = groups
         else:
             gr['courses'][course] = groups
+            if chapters is not None:   # tutto il corso in un colpo: es. 80 capitoli in un gruppo e 20 in un altro
+                gr['chapters'][course] = {str(ch): _glist(y for y in x if isinstance(y, str))
+                                          for ch, x in chapters.items() if isinstance(x, list)}
     elif action in ('rename', 'delete'):
         old = _norm_group(req.get('old') if action == 'rename' else req.get('path'))
         new = _norm_group(req.get('new')) if action == 'rename' else old.rpartition('/')[0]
