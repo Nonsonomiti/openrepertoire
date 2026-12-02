@@ -90,7 +90,9 @@ A quel punto la linea esce da "da imparare" e torna in **Ripassa** quando è il 
 - **Analizza su Lichess**: apre la posizione sul sito di Lichess.
 - **Pausa**: toglie la linea dal ripasso e passa alla prossima.
 
-**Leggere una linea.** Clicca una linea in Repertorio per scorrerla con i commenti, senza essere interrogato. Usa Spazio o le frecce.
+**Leggere una linea.** Clicca una linea in Repertorio per scorrerla con i commenti, senza essere interrogato. Usa Spazio o le frecce. Le mosse nei commenti si cliccano per vederle sulla scacchiera; se il commento indica una posizione di partenza (i corsi esportati da Chessable la scrivono come FEN), le mosse che seguono partono da lì.
+
+**La lista a sinistra.** In Impara, Ripassa e nella lettura la lista segue i tuoi gruppi, e la linea successiva viene dall'ordine che vedi: si studia un gruppo alla volta.
 
 **Ripassare in anticipo.** Prima di un torneo, l'icona dell'orologio su un corso o un capitolo rende le sue linee ripassabili subito. Il resto della cadenza non cambia.
 

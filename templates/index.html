@@ -1394,7 +1394,7 @@
         // Raggruppa: corso -> capitolo -> [varianti]. Nel repertorio coi gruppi la chiave e'
         // "gruppo SEP corso" e una variante sta in piu' posti: col suo corso (nei gruppi del corso, o
         // fuori dai gruppi) e in ogni gruppo del suo capitolo. Col gruppo attivo, solo dentro di lui.
-        let grouped = {}, treeMode = isRep && groupPaths.length;
+        let grouped = {}, treeMode = groupPaths.length && (isRep || (isSession && mode !== 'course'));
         dataArray.forEach(v => {
             globalVariantsMap[v.id] = v;
             let courseName = v.course || 'Varie', chapterName = v.chapter || 'Generale';
@@ -1485,16 +1485,23 @@
             out.push('</div>');
             courseHtml[key] = out.splice(start).join('');
         }
-        let html = treeMode ? groupTreeHtml(grouped, courseHtml, listId)
+        let html = treeMode ? groupTreeHtml(grouped, courseHtml, listId, isRep)
                                                 : Object.keys(grouped).map(function(c) { return courseHtml[c]; }).join('');
         list.innerHTML = html || ('<p class="empty-msg">' + tr("Nessuna variante presente.") + '</p>');
+        // Sidebar coi gruppi: la lista della sessione prende l'ordine dell'albero, cosi' "prossima
+        // variante" va gruppo per gruppo come la vedi (una variante in due gruppi conta al primo).
+        if (isSession && treeMode) {
+            let seen = {}, order = [];
+            list.querySelectorAll('.var-container').forEach(function(e) { let id = e.dataset.varId; if (!seen[id]) { seen[id] = 1; order.push(globalVariantsMap[id]); } });
+            if (order.length === dataArray.length) order.forEach(function(v, i) { dataArray[i] = v; });
+        }
         updateVarSelUI();   // la lista si ridisegna spesso: tiene allineato il contatore
     }
 
     // Repertorio coi gruppi: gruppi e sottogruppi sopra i loro corsi e capitoli, poi i corsi fuori dai gruppi.
     // Un gruppo vuoto si vede (appena creato va riempito), tranne mentre filtri per testo.
-    function groupTreeHtml(grouped, courseHtml, listId) {
-        let filtering = !!($('#rep-filter').val() || '').trim();
+    function groupTreeHtml(grouped, courseHtml, listId, tools) {   // tools: pulsanti e gruppi vuoti (solo Repertorio)
+        let filtering = !tools || !!($('#rep-filter').val() || '').trim();
         let courses = Object.keys(grouped), byGroup = {};
         let keyGroup = function(k) { let i = k.indexOf(GROUP_SEP); return i < 0 ? '' : k.slice(0, i); };
         courses.forEach(function(c) { (byGroup[keyGroup(c)] = byGroup[keyGroup(c)] || []).push(c); });
@@ -1508,8 +1515,8 @@
             let open = expandedCourses[safe] !== false;   // i gruppi partono aperti
             let btn = function(fn, ico, label) { return `<button class="btn-delete" onclick="${fn}('${esc(p)}', event)" title="${label}" aria-label="${label}: ${escHtml(groupName(p))}"><i class="ico ${ico}"></i></button>`; };
             let kids = shown.filter(function(x) { return groupParent(x) === p; });
-            return `<div class="group-header" role="button" tabindex="0" onclick="toggleCourse('${safe}')"><span><i class="ico i-folder"></i>${escHtml(groupName(p))}<span class="row-meta">${vs.length ? countMeta(vs) : tr("vuoto")}</span></span>`
-                + `<span>${btn('learnGroup', 'i-play', tr("Impara il gruppo"))}${btn('reviewShuffledGroup', 'i-shuffle', tr("Ripasso casuale del gruppo"))}${btn('reviewNowGroup', 'i-clock', tr("Rendi ripassabili adesso le varianti del gruppo"))}${btn('newGroup', 'i-plus', tr("Nuovo sottogruppo"))}${btn('renameGroup', 'i-edit', tr("Rinomina il gruppo"))}${btn('dissolveGroup', 'i-x', tr("Sciogli il gruppo"))}▼</span></div>`
+            return `<div class="group-header" role="button" tabindex="0" onclick="toggleCourse('${safe}')"><span><i class="ico i-folder"></i>${escHtml(groupName(p))}<span class="row-meta">${!tools ? vs.length : vs.length ? countMeta(vs) : tr("vuoto")}</span></span>`
+                + `<span>${tools ? btn('learnGroup', 'i-play', tr("Impara il gruppo")) + btn('reviewShuffledGroup', 'i-shuffle', tr("Ripasso casuale del gruppo")) + btn('reviewNowGroup', 'i-clock', tr("Rendi ripassabili adesso le varianti del gruppo")) + btn('newGroup', 'i-plus', tr("Nuovo sottogruppo")) + btn('renameGroup', 'i-edit', tr("Rinomina il gruppo")) + btn('dissolveGroup', 'i-x', tr("Sciogli il gruppo")) : ''}▼</span></div>`
                 + `<div id="${safe}" class="group-content" style="display: ${open ? 'block' : 'none'};">`
                 + kids.map(node).join('') + (byGroup[p] || []).map(function(c) { return courseHtml[c]; }).join('') + '</div>';
         }
@@ -3123,20 +3130,43 @@
         // Diramazioni ripiegate dall'import: via l'etichetta "Altra opzione:" e la riga vuota,
         // restano solo le mosse tra parentesi (come le scriverebbe l'autore in notazione).
         comment = comment.replace(/\n*[ \t]*Altra opzione:[ \t]*([^\n\r]*)/g, '\n($1)').trim();
+        // Marcatori degli export Chessable: parentesi vere, titoli e link come testo. @@StartFEN@@ fissa
+        // la posizione da cui partono le mosse scritte dopo, fino al FEN successivo o alla fine.
+        comment = comment.replace(/@@StartBracket@@/g, '(').replace(/@@EndBracket@@/g, ')').replace(/@@(?:Link|Header)(?:Start|End)@@/g, '');
+        let parts = comment.split(/@@StartFEN@@(.*?)@@EndFEN@@/);   // testo, fen, testo, fen, testo...
+        return parts.map(function(t, i) {
+            if (i % 2) return '';
+            let fen = i ? parts[i - 1].trim() : '';
+            return linkSans(t, baseMoveIndex, /^[1-8pnbrqkPNBRQK\/]+ [wb] [KQkq-]+ [a-h1-8-]+ \d+ \d+$/.test(fen) ? fen : '');
+        }).join('');
+    }
+    function linkSans(comment, baseMoveIndex, fen) {
         comment = escHtml(comment);   // neutralizza l'HTML del PGN; i SAN restano ASCII -> il match sotto regge
+        let ctx = fen ? ", '" + fen + "'" : '';   // il FEN ha solo lettere, cifre, / e - : sicuro nell'onclick
         var SAN = "[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[KQRBN])?[+#]?|O-O(?:-O)?";
         var re = new RegExp("(\\d+)(\\.{1,3})\\s*(" + SAN + ")|\\b(" + SAN + ")\\b", "g");
         return comment.replace(re, function(m, num, dots, san1, san2) {
             if (san1) {   // mossa con numero (es. "3." bianco, "3..." nero): porta il contesto del bivio
                 var side = (dots.length === 1) ? 'w' : 'b';
-                return num + dots + ' <span class="san-link" onclick="previewMove(\'' + san1 + '\', event, ' + baseMoveIndex + ', ' + num + ', \'' + side + ('\')" title="' + tr("Clicca per visualizzare") + '">') + san1 + '</span>';
+                return num + dots + ' <span class="san-link" onclick="previewMove(\'' + san1 + '\', event, ' + baseMoveIndex + ', ' + num + ', \'' + side + '\'' + ctx + (')" title="' + tr("Clicca per visualizzare") + '">') + san1 + '</span>';
             }
-            return '<span class="san-link" onclick="previewMove(\'' + san2 + '\', event, ' + baseMoveIndex + (', null, null)" title="' + tr("Clicca per visualizzare") + '">') + san2 + '</span>';
+            return '<span class="san-link" onclick="previewMove(\'' + san2 + '\', event, ' + baseMoveIndex + ', null, null' + ctx + (')" title="' + tr("Clicca per visualizzare") + '">') + san2 + '</span>';
         });
     }
 
-    function previewMove(san, event, baseMoveIndex, moveNum, moveSide) {
+    let _previewFen = null;   // FEN del commento da cui parte l'anteprima in corso (null = dalla linea)
+    function previewMove(san, event, baseMoveIndex, moveNum, moveSide, fen) {
         if (event) event.stopPropagation();
+        if (fen) {   // mossa scritta dopo un @@StartFEN@@: si gioca da quella posizione
+            let f = fen.split(' '), move = null;
+            let fresh = !isPreviewing || _previewFen !== fen || (moveNum != null && parseInt(moveNum) === parseInt(f[5]) && moveSide === f[1]);
+            if (!fresh) move = previewGame.move(san);
+            if (!move && previewGame.load(fen)) move = previewGame.move(san);
+            _previewFen = fen;
+            return showPreview(move, san, event);
+        }
+        let cont = isPreviewing && !_previewFen;   // dopo un'anteprima da FEN non si concatena: si riparte dalla linea
+        _previewFen = null;
 
         let len = currentVariation.moves.length;
         // Numero/lato del punto di diramazione (la mossa a cui appartiene il commento)
@@ -3152,11 +3182,13 @@
             replayTo(previewGame, Math.min(baseMoveIndex, len));
             move = previewGame.move(san);
         } else {
-            if (isPreviewing) move = previewGame.move(san);                                                    // continuazione
+            if (cont) move = previewGame.move(san);                                                            // continuazione
             if (!move) { replayTo(previewGame, Math.min(baseMoveIndex, len)); move = previewGame.move(san); }       // sibling
             if (!move) { replayTo(previewGame, Math.min(baseMoveIndex + 1, len)); move = previewGame.move(san); }   // risposta
         }
-
+        showPreview(move, san, event);
+    }
+    function showPreview(move, san, event) {
         if (move) {
             isPreviewing = true;
             cgMovable(board, game, null);

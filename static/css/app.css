@@ -321,7 +321,8 @@ h2 > span:last-child { font-size: 9px; color: var(--text-faint); }
 #session-title { margin: 0 6px 8px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-dim); }
 .session-shuffle { display: block; margin: 0 6px 10px; }
 .session-shuffle[hidden] { display: none; }
-#train-sidebar .course-header { padding: 7px 8px; font-size: var(--fs-sm); }
+#train-sidebar .group-header, #train-sidebar .course-header { padding: 7px 8px; font-size: var(--fs-sm); }
+#train-sidebar .group-content { margin-left: 10px; padding-left: 4px; }
 #train-sidebar .chapter-header { margin-left: 6px; padding: 6px 8px; font-size: var(--fs-xs); }
 #train-sidebar .chapter-content { margin-left: 6px; }
 #train-sidebar .var-container { margin-left: 6px; padding: 5px 8px; gap: 6px; }
