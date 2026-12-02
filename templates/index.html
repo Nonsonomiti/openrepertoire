@@ -83,6 +83,7 @@
             <div id="workspace">
                 <div id="train-sidebar">
                     <div id="session-title">Sessione</div>
+                    <button class="lichess-btn session-shuffle" id="btn-shuffle-all" onclick="reviewShuffled(null, null, null, event)" title="Tutte le varianti imparate, scadute o no, in ordine casuale" hidden>Ripasso casuale</button>
                     <div id="session-list"></div>
                 </div>
                 <div id="left-col">
@@ -90,6 +91,7 @@
                     <div class="board-actions">
                         <button class="lichess-btn" onclick="flipBoard()">Gira</button>
                         <button class="lichess-btn" id="btn-blind" onclick="toggleBlind()" aria-pressed="false" title="Nasconde i pezzi: giochi la linea a memoria (B)">Alla cieca</button>
+                        <button class="lichess-btn" id="btn-pause" onclick="togglePause(null, event)" aria-pressed="false" title="Toglie la variante dal ripasso finché non la riprendi" hidden>Pausa</button>
                         <button class="lichess-btn" onclick="analyzeOnLichess()">Analizza su Lichess ↗</button>
                         <button class="lichess-btn board-size-btn" onclick="nudgeBoardSize(-40)" title="Rimpicciolisci scacchiera" aria-label="Rimpicciolisci scacchiera">−</button>
                         <button class="lichess-btn board-size-btn" onclick="nudgeBoardSize(40)" title="Ingrandisci scacchiera" aria-label="Ingrandisci scacchiera">+</button>
@@ -887,11 +889,53 @@
         renderSessionSidebar('course', true);
         startTraining(all[0].id, 'course');
     }
+    // Ripasso in ordine casuale delle varianti gia' imparate e non in pausa, scadute o no: tutto il
+    // gruppo attivo, un gruppo, un corso o un capitolo. Si valutano come un ripasso normale.
+    function reviewShuffled(course, chapter, group, event) {
+        if (event && event.stopPropagation) event.stopPropagation();
+        let vs = (cachedLists.repertoire || []).filter(function(v) {
+            return isLearned(v) && !v.paused && inGroup(v, group)
+                && (!course || (v.course || 'Varie') === course) && (!chapter || (v.chapter || 'Generale') === chapter);
+        });
+        if (!vs.length) { showToast(tr("Nessuna variante imparata da ripassare qui."), 'error'); return; }
+        for (let i = vs.length - 1; i > 0; i--) { let j = Math.floor(Math.random() * (i + 1)), t = vs[i]; vs[i] = vs[j]; vs[j] = t; }
+        let where = chapter ? dn(chapter) : course ? dn(course) : (group || focusGroup) ? groupName(group || focusGroup) : tr("tutto il repertorio");
+        startCustomSession(vs.map(function(v) { return v.id; }), tr("Ripasso casuale") + ' · ' + where);
+    }
+    function reviewShuffledGroup(path, event) { reviewShuffled(null, null, path, event); }
+
+    // Pausa: la variante esce dal ripasso (scadenze, badge, ripasso casuale) finche' non la riprendi;
+    // cadenza e statistiche restano. Se la stai ripassando, si passa subito alla prossima.
+    function togglePause(id, event) {
+        if (event && event.stopPropagation) event.stopPropagation();
+        let v = globalVariantsMap[id || (currentVariation && currentVariation.id)];
+        if (!v) return;
+        let on = !v.paused, isCur = !!currentVariation && currentVariation.id === v.id;
+        let next = (on && isCur && phase !== 'READ' && reviewSession) ? getNextVariation() : null;   // prima che le liste cambino
+        $.ajax({
+            url: '/api/pause', type: 'POST', contentType: 'application/json',
+            data: JSON.stringify({ ids: [v.id], paused: on }),
+            success: function() {
+                v.paused = on;
+                if (isCur) currentVariation.paused = on;
+                syncPauseBtn();
+                showToast(on ? tr("In pausa: la variante esce dal ripasso.") : tr("Ripresa: la variante torna nel ripasso."), 'success');
+                loadDueVariations();
+                if (next) { clearPreview(); startTraining(next.id, currentListMode); }
+            },
+            error: function() { showToast(tr("Errore: pausa non salvata."), 'error'); }
+        });
+    }
+    function syncPauseBtn() {
+        let v = currentVariation, on = !!(v && v.paused);
+        $('#btn-pause').prop('hidden', !v).toggleClass('is-on', on).attr('aria-pressed', on).text(on ? tr("In pausa") : tr("Pausa"));
+    }
     // Sidebar di sessione: Impara/Repertorio = tutte (✓ se imparate); Ripassa = solo dovute, per capitolo.
     // Guard _sidebarKind: rirenderizza solo se cambia tipo (o force), per non ricostruire 569 voci ad ogni mossa.
     let _sidebarKind = null;
     function renderSessionSidebar(kind, force) {
         $('#train-sidebar').show();
+        $('#btn-shuffle-all').prop('hidden', kind !== 'review');
         if (force || _sidebarKind !== kind) {
             if (kind === 'review') {
                 $('#session-title').text((tr("Da ripassare") + ' · ') + (cachedLists.review || []).length);
@@ -911,6 +955,7 @@
         highlightActiveVar();
     }
     function updateTrainHead() {
+        syncPauseBtn();
         if (!currentVariation) { $('#train-head').hide(); $('#train-chips').empty(); return; }
         let v = currentVariation;
         let side = v.perspective === 'white' ? tr("col Bianco") : tr("col Nero");
@@ -1327,13 +1372,15 @@
 
     // Stato ripasso di una variante: nuova / da ripassare / programmata
     function srsState(v) {
+        if (v && v.paused) return { cls: 'srs-paused', lab: tr("in pausa") };
         if (!isLearned(v)) return { cls: 'srs-new', lab: tr("da imparare") };
         if (v.srs && v.srs.next_review && new Date(v.srs.next_review).getTime() <= Date.now()) return { cls: 'srs-due', lab: tr("da ripassare") };
         return { cls: 'srs-ok', lab: tr("programmata") };
     }
     function countMeta(vs) {   // "42 · 3 da ripassare" sulle intestazioni di corso e capitolo
-        let due = vs.filter(function(v) { return srsState(v).cls === 'srs-due'; }).length;
-        return vs.length + (due ? ' · ' + due + (' ' + tr("da ripassare")) : '');
+        let due = 0, paused = 0;
+        vs.forEach(function(v) { let c = srsState(v).cls; if (c === 'srs-due') due++; else if (c === 'srs-paused') paused++; });
+        return vs.length + (due ? ' · ' + due + (' ' + tr("da ripassare")) : '') + (paused ? ' · ' + paused + (' ' + tr("in pausa")) : '');
     }
 
     // L'HTML si costruisce come stringa e si inserisce una volta sola: con migliaia di varianti gli
@@ -1391,8 +1438,9 @@
             let nIn = gpath ? chaptersIn(course, gpath).length : 0, nAll = gpath ? courseChapters(course).length : 0;
             let partial = (gpath && nIn < nAll) ? nIn + ' ' + tr("di") + ' ' + nAll + ' ' + tr("capitoli") : '';
             let chSelBtn = gpath ? `<button class="btn-delete" onclick="editGroupChapters('${esc(course)}', '${esc(gpath)}', event)" title="${tr("Capitoli in questo gruppo")}" aria-label="${tr("Capitoli in questo gruppo")}: ${escHtml(course)}"><i class="ico i-check"></i></button>` : '';
+            let cShufBtn = isRep ? `<button class="btn-delete" onclick="reviewShuffled('${esc(course)}', null, null, event)" title="${tr("Ripasso casuale del corso")}" aria-label="${tr("Ripasso casuale del corso")} ${escHtml(course)}"><i class="ico i-shuffle"></i></button>` : '';
             let cMeta = [courseSide ? sideName(courseSide) : '', isRep ? countMeta(all) : '', partial].filter(Boolean).join(' · ');
-            out.push(`<div class="course-header" role="button" tabindex="0" onclick="toggleCourse('${safeCourse}')"><span>${escHtml(dn(course))}${meta(cMeta)}</span><span>${learnBtn}${cNowBtn}${chSelBtn}${grpBtn}${cRenameBtn}${delBtn}▼</span></div>`);
+            out.push(`<div class="course-header" role="button" tabindex="0" onclick="toggleCourse('${safeCourse}')"><span>${escHtml(dn(course))}${meta(cMeta)}</span><span>${learnBtn}${cShufBtn}${cNowBtn}${chSelBtn}${grpBtn}${cRenameBtn}${delBtn}▼</span></div>`);
             out.push(`<div id="${safeCourse}" class="course-content" style="display: ${cExpanded ? 'block' : 'none'};">`);
 
             let showChapters = isRep || chapterKeys.length > 1;
@@ -1407,7 +1455,8 @@
                     let mergeBtn = isRep ? `<button class="btn-delete" onclick="mergeChapter('${esc(course)}', '${esc(chap)}', event)" title="${tr("Unisci a un altro capitolo")}" aria-label="${tr("Unisci il capitolo")} ${escHtml(chap)}"><i class="ico i-link"></i></button>` : '';
                     let chGrpBtn = isRep ? `<button class="btn-delete" onclick="editGroups('${esc(course)}', '${esc(chap)}', event)" title="${tr("Aggiungi il capitolo a un gruppo")}" aria-label="${tr("Gruppi del capitolo")} ${escHtml(chap)}"><i class="ico i-folder"></i></button>` : '';
                     let nowBtn = isRep ? `<button class="btn-delete" onclick="reviewNow('${esc(course)}', '${esc(chap)}', event)" title="${tr("Rendi ripassabili adesso le varianti del capitolo")}" aria-label="${tr("Rendi ripassabile adesso il capitolo")} ${escHtml(chap)}"><i class="ico i-clock"></i></button>` : '';
-                    out.push(`<div class="chapter-header" role="button" tabindex="0" onclick="toggleCourse('${safeChap}')"><span>${escHtml(dn(chap))}${isRep ? meta(countMeta(chapters[chap])) : ''}</span><span>${addBtn}${nowBtn}${chGrpBtn}${editBtn}${mergeBtn}▾</span></div>`);
+                    let shufBtn = isRep ? `<button class="btn-delete" onclick="reviewShuffled('${esc(course)}', '${esc(chap)}', null, event)" title="${tr("Ripasso casuale del capitolo")}" aria-label="${tr("Ripasso casuale del capitolo")} ${escHtml(chap)}"><i class="ico i-shuffle"></i></button>` : '';
+                    out.push(`<div class="chapter-header" role="button" tabindex="0" onclick="toggleCourse('${safeChap}')"><span>${escHtml(dn(chap))}${isRep ? meta(countMeta(chapters[chap])) : ''}</span><span>${addBtn}${shufBtn}${nowBtn}${chGrpBtn}${editBtn}${mergeBtn}▾</span></div>`);
                     out.push(`<div id="${safeChap}" class="chapter-content" style="display: ${chExpanded ? 'block' : 'none'};">`);
                 }
 
@@ -1418,6 +1467,7 @@
                     let expBtn = isRep ? `<button class="btn-delete" onclick="event.stopPropagation(); exportPGN({ids:'${v.id}'})" title="${tr("Esporta questa variante (PGN)")}" aria-label="${tr("Esporta la variante in PGN")}"><i class="ico i-download"></i></button>` : '';
                     let courseBtn = isRep ? `<button class="btn-delete" onclick="editVarCourse('${v.id}', event)" title="${tr("Sposta in corso")}" aria-label="${tr("Sposta la variante in un altro corso")}"><i class="ico i-book"></i></button>` : '';
                     let moveBtn = isRep ? `<button class="btn-delete" onclick="editVarChapter('${v.id}', event)" title="${tr("Sposta in capitolo")}" aria-label="${tr("Sposta la variante in un altro capitolo")}"><i class="ico i-folder"></i></button>` : '';
+                    let pauseBtn = isRep ? `<button class="btn-delete btn-pause${v.paused ? ' is-on' : ''}" onclick="togglePause('${v.id}', event)" title="${v.paused ? tr("Riprendi nel ripasso") : tr("Metti in pausa (fuori dal ripasso)")}" aria-pressed="${!!v.paused}" aria-label="${tr("Metti in pausa la variante")}"><i class="ico i-pause"></i></button>` : '';
                     let vDelBtn = isSession ? '' : `<button class="btn-delete" onclick="deleteVariation('${v.id}', event)" title="${tr("Elimina variante")}" aria-label="${tr("Elimina la variante")}"><i class="ico i-x"></i></button>`;
                     let learned = isLearned(v);
                     let flair = (isSession && mode !== 'review') ? `<span class="flair ${learned ? 'done' : 'todo'}">${learned ? '✓' : '•'}</span>` : '';
@@ -1427,7 +1477,7 @@
                     // Spunta di selezione: serve a esportare piu' varianti scelte a mano in un
                     // unico PGN, con le stesse opzioni di compressione del pannello.
                     let selBox = isRep ? `<input type="checkbox" class="var-sel" onclick="event.stopPropagation(); toggleVarSel('${v.id}', this.checked)"${selectedIds.has(v.id) ? ' checked' : ''} title="${tr("Seleziona per l'esportazione")}" aria-label="${tr("Seleziona la variante per l'esportazione")}">` : '';
-                    out.push(`<div class="var-container" data-var-id="${v.id}">${selBox}${flair}${srsDot}<div class="var-item" ${isRep ? 'role="button" tabindex="0"' : ''} onclick="${onClickAction}">${v.displayTitle}${courseSide ? '' : meta(sideName(v.perspective))}</div>${editLineBtn}${forkBtn}${expBtn}${courseBtn}${moveBtn}${vDelBtn}</div>`);
+                    out.push(`<div class="var-container${v.paused ? ' is-paused' : ''}" data-var-id="${v.id}">${selBox}${flair}${srsDot}<div class="var-item" ${isRep ? 'role="button" tabindex="0"' : ''} onclick="${onClickAction}">${v.displayTitle}${courseSide ? '' : meta(sideName(v.perspective))}</div>${editLineBtn}${forkBtn}${pauseBtn}${expBtn}${courseBtn}${moveBtn}${vDelBtn}</div>`);
                 });
 
                 if (showChapters) out.push('</div>');
@@ -1459,7 +1509,7 @@
             let btn = function(fn, ico, label) { return `<button class="btn-delete" onclick="${fn}('${esc(p)}', event)" title="${label}" aria-label="${label}: ${escHtml(groupName(p))}"><i class="ico ${ico}"></i></button>`; };
             let kids = shown.filter(function(x) { return groupParent(x) === p; });
             return `<div class="group-header" role="button" tabindex="0" onclick="toggleCourse('${safe}')"><span><i class="ico i-folder"></i>${escHtml(groupName(p))}<span class="row-meta">${vs.length ? countMeta(vs) : tr("vuoto")}</span></span>`
-                + `<span>${btn('learnGroup', 'i-play', tr("Impara il gruppo"))}${btn('reviewNowGroup', 'i-clock', tr("Rendi ripassabili adesso le varianti del gruppo"))}${btn('newGroup', 'i-plus', tr("Nuovo sottogruppo"))}${btn('renameGroup', 'i-edit', tr("Rinomina il gruppo"))}${btn('dissolveGroup', 'i-x', tr("Sciogli il gruppo"))}▼</span></div>`
+                + `<span>${btn('learnGroup', 'i-play', tr("Impara il gruppo"))}${btn('reviewShuffledGroup', 'i-shuffle', tr("Ripasso casuale del gruppo"))}${btn('reviewNowGroup', 'i-clock', tr("Rendi ripassabili adesso le varianti del gruppo"))}${btn('newGroup', 'i-plus', tr("Nuovo sottogruppo"))}${btn('renameGroup', 'i-edit', tr("Rinomina il gruppo"))}${btn('dissolveGroup', 'i-x', tr("Sciogli il gruppo"))}▼</span></div>`
                 + `<div id="${safe}" class="group-content" style="display: ${open ? 'block' : 'none'};">`
                 + kids.map(node).join('') + (byGroup[p] || []).map(function(c) { return courseHtml[c]; }).join('') + '</div>';
         }
@@ -2666,7 +2716,7 @@
     // (prima una mossa del computer in coda poteva finire sulla variante nuova).
     function later(fn, ms) { let s = _stepSeq; window.setTimeout(function() { if (s === _stepSeq) fn(); }, ms); }
     function lastPlayedUci() { return (currentVariation && currentVariation.moves && moveIndex > 0) ? currentVariation.moves[moveIndex - 1].uci : null; }
-    function resetTrainBoard() { cgMovable(board, game, null); cgPosition(board, new Chess(), null, false); setCtxShapes([]); $('#btn-hint').hide(); }
+    function resetTrainBoard() { syncPauseBtn(); cgMovable(board, game, null); cgPosition(board, new Chess(), null, false); setCtxShapes([]); $('#btn-hint').hide(); }
 
     // --- READ MODE ---
     function startReadMode(id, modeContext, atMove) {

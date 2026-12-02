@@ -88,26 +88,31 @@ The line then leaves the "to learn" list and comes back in **Review** when it's 
 - **Blindfold** (B): hides the pieces.
 - **Flip** (F): turns the board round.
 - **Analyse on Lichess**: opens the position on the Lichess site.
+- **Pause**: takes the line out of review and moves on to the next one.
 
 **Reading a line.** Click a line in Repertoire to walk through it with its comments, without being tested. Use Space or the arrow keys.
 
 **Reviewing ahead of time.** Before a tournament, the clock icon on a course or chapter makes its lines reviewable now. The schedule isn't otherwise changed.
 
+**Random review.** The crossed arrows on a group, course or chapter start a review of all its learned lines, due or not, in random order. In Review, **Random review** does the same for the whole repertoire (or the active group). Ratings count as in a normal review.
+
+**Pausing.** A paused line is out of review: no due dates, badge or random review until you resume it. Its schedule and statistics stay. Pause it with the **Pause** button while reviewing it, or with the pause icon on its row in Repertoire, which also resumes it.
+
 **Skipping what you know.** In Repertoire → Appearance you can turn on "In review, skip the opening you already played correctly today". Lines sharing their first moves then start where they differ.
 
 ## 5. Managing your repertoire
 
-The Repertoire page lists all lines by course and chapter. A filter box searches titles, courses and chapters. The coloured dot beside each line shows its status: to learn, to review or scheduled.
+The Repertoire page lists all lines by course and chapter. A filter box searches titles, courses and chapters. The coloured dot beside each line shows its status: to learn, to review, scheduled or paused (two bars).
 
 Icons on each row let you:
 
-- **Course**: learn it, make it reviewable now, choose its groups, rename it, delete it. Deleting a whole course asks you to type `delete` to confirm.
-- **Chapter**: add a line, make it reviewable now, add it to one or more groups, rename it, merge it into another chapter.
-- **Line**: edit moves, duplicate into a new line, export, move to another course or chapter, delete.
+- **Course**: learn it, review it in random order, make it reviewable now, choose its groups, rename it, delete it. Deleting a whole course asks you to type `delete` to confirm.
+- **Chapter**: add a line, review it in random order, make it reviewable now, add it to one or more groups, rename it, merge it into another chapter.
+- **Line**: edit moves, duplicate into a new line, pause or resume it, export, move to another course or chapter, delete.
 
 ### Course groups
 
-**New group** (next to the filter) creates a collection to study on its own, for example the repertoire you play right now. A slash also creates a subgroup: `Active/Sicilian`. A group moves nothing: it collects whole courses and single chapters, from different courses too, and every chapter still stays in its course. The folder icon on a course or a chapter opens the group checkboxes: put it in several groups at once or take it out, and type a new group's name. For a chapter, the groups holding the whole course are ticked too: untick one and only that chapter leaves, the others stay. Inside a group, the **Chapters in this group** button (the tick on the course) lists all of the course's chapters: choose which belong there, for example 80 chapters of a study in the Sicilian group and the other 20 in the French one, while the whole course stays in Archive. The course shows "80 of 100 chapters" when only part of it is in the group. In Repertoire the course appears with its content in every group holding it, and outside the groups if the whole course is in none. Each group can be learned, made reviewable now, given a subgroup, renamed or ungrouped (its courses, chapters and subgroups move up one level; no lines are deleted).
+**New group** (next to the filter) creates a collection to study on its own, for example the repertoire you play right now. A slash also creates a subgroup: `Active/Sicilian`. A group moves nothing: it collects whole courses and single chapters, from different courses too, and every chapter still stays in its course. The folder icon on a course or a chapter opens the group checkboxes: put it in several groups at once or take it out, and type a new group's name. For a chapter, the groups holding the whole course are ticked too: untick one and only that chapter leaves, the others stay. Inside a group, the **Chapters in this group** button (the tick on the course) lists all of the course's chapters: choose which belong there, for example 80 chapters of a study in the Sicilian group and the other 20 in the French one, while the whole course stays in Archive. The course shows "80 of 100 chapters" when only part of it is in the group. In Repertoire the course appears with its content in every group holding it, and outside the groups if the whole course is in none. Each group can be learned, reviewed in random order, made reviewable now, given a subgroup, renamed or ungrouped (its courses, chapters and subgroups move up one level; no lines are deleted).
 
 Once at least one group exists, an **active group** menu appears at the top next to the review counter. Pick a group and Learn, Review, Repertoire, Explore, Stats, search and export work only on its courses, subgroups included; the counter counts only its reviews. "All courses" removes the filter. The choice is saved on that device; the study streak always counts everything.
 

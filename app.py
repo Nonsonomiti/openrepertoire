@@ -75,6 +75,7 @@ MSG_EN = {
     "PGN mancante o non valido.": "Missing or invalid PGN.",
     "Linea": "Line",
     "Variante non trovata.": "Line not found.",
+    "Dati non validi.": "Invalid data.",
     "Dati di valutazione non validi.": "Invalid rating data.",
     "Variante non trovata (eliminata?).": "Line not found (deleted?).",
     "Corso mancante.": "Missing course.",
@@ -516,7 +517,7 @@ def get_due():
         # variante resta imparata. Deve tornare in Ripassa (scade subito), non in Impara.
         if mai_studiata(vdata):
             learn.append(vid)
-        elif datetime.fromisoformat(vdata['srs']['next_review']) <= now:
+        elif not vdata.get('paused') and datetime.fromisoformat(vdata['srs']['next_review']) <= now:
             review.append(vid)
 
     return jsonify({"learn": learn, "review": review, "repertoire": repertoire, "groups": load_groups()})
@@ -633,8 +634,8 @@ def review_now():
         if chapter and (v.get('chapter') or 'Generale') != chapter:
             continue
         srs = v.get('srs') or {}
-        if mai_studiata(v):
-            continue                      # mai imparata: sta gia' in "Impara"
+        if mai_studiata(v) or v.get('paused'):
+            continue                      # mai imparata (sta gia' in "Impara") o in pausa
         try:
             if datetime.fromisoformat(srs['next_review']) <= now:
                 continue                  # gia' scaduta
@@ -643,6 +644,28 @@ def review_now():
         srs['next_review'] = now.isoformat()
         count += 1
 
+    if count:
+        save_data(data)
+    return jsonify({"success": True, "count": count})
+
+@app.route('/api/pause', methods=['POST'])
+def pause():
+    """Mette in pausa (o riprende) varianti: in pausa escono dal ripasso, cadenza e statistiche restano."""
+    req = request.get_json(silent=True) or {}
+    ids = req.get('ids')
+    if not isinstance(ids, list) or not all(isinstance(x, str) for x in ids) or not isinstance(req.get('paused'), bool):
+        return jsonify({"success": False, "error": tr("Dati non validi.")}), 400
+    data = load_data()
+    count = 0
+    for vid in ids:
+        v = data.get(vid)
+        if v is None:
+            continue
+        if req['paused']:
+            v['paused'] = True
+        else:
+            v.pop('paused', None)
+        count += 1
     if count:
         save_data(data)
     return jsonify({"success": True, "count": count})
@@ -709,6 +732,8 @@ def stats():
         if mai_studiata(v):
             learn += 1
             continue
+        if v.get('paused'):
+            continue                      # in pausa: fuori da scadenze e calendario
         try:
             nr = datetime.fromisoformat(srs['next_review'])
         except Exception:
@@ -747,7 +772,7 @@ def stats():
 
         if mai_studiata(v):
             bc['learn'] += 1
-        else:
+        elif not v.get('paused'):
             try:
                 if datetime.fromisoformat(srs['next_review']) <= now:
                     bc['due'] += 1
@@ -1402,6 +1427,8 @@ def save_variation():
         "moves": moves_data, "perspective": perspective, "startFen": start_fen,
         "stats": stats, "srs": srs
     }
+    if editing and old.get('paused'):
+        data[new_id]['paused'] = True
     save_data(data)
     return jsonify({"success": True, "id": new_id, "rekeyed": bool(editing and new_id != old_id and not extended),
                     "extended": extended})

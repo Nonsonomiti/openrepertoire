@@ -88,26 +88,31 @@ A quel punto la linea esce da "da imparare" e torna in **Ripassa** quando è il 
 - **Alla cieca** (B): nasconde i pezzi.
 - **Gira** (F): ruota la scacchiera.
 - **Analizza su Lichess**: apre la posizione sul sito di Lichess.
+- **Pausa**: toglie la linea dal ripasso e passa alla prossima.
 
 **Leggere una linea.** Clicca una linea in Repertorio per scorrerla con i commenti, senza essere interrogato. Usa Spazio o le frecce.
 
 **Ripassare in anticipo.** Prima di un torneo, l'icona dell'orologio su un corso o un capitolo rende le sue linee ripassabili subito. Il resto della cadenza non cambia.
 
+**Ripasso casuale.** Le frecce incrociate su un gruppo, un corso o un capitolo avviano un ripasso di tutte le sue linee già imparate, scadute o no, in ordine casuale. In Ripassa, **Ripasso casuale** fa lo stesso con tutto il repertorio (o col gruppo attivo). Le valutazioni contano come in un ripasso normale.
+
+**Mettere in pausa.** Una linea in pausa esce dal ripasso: niente scadenze, badge o ripasso casuale finché non la riprendi. La cadenza e le statistiche restano. La metti in pausa col pulsante **Pausa** mentre la ripassi, o con l'icona pausa sulla sua riga in Repertorio, che serve anche a riprenderla.
+
 **Saltare quello che sai.** In Repertorio → Personalizza grafica puoi attivare "Nel ripasso salta l'inizio già giocato bene oggi". Le linee che condividono le prime mosse partono da dove cambiano.
 
 ## 5. Gestire il repertorio
 
-La pagina Repertorio elenca tutte le linee per corso e capitolo. Il campo filtro cerca in titoli, corsi e capitoli. Il pallino colorato accanto a ogni linea ne indica lo stato: da imparare, da ripassare o programmata.
+La pagina Repertorio elenca tutte le linee per corso e capitolo. Il campo filtro cerca in titoli, corsi e capitoli. Il pallino colorato accanto a ogni linea ne indica lo stato: da imparare, da ripassare, programmata o in pausa (due barrette).
 
 Le icone su ogni riga servono a:
 
-- **Corso**: impararlo, renderlo ripassabile subito, sceglierne i gruppi, rinominarlo, eliminarlo. Per eliminare un corso intero devi scrivere `delete` come conferma.
-- **Capitolo**: aggiungere una linea, renderlo ripassabile subito, aggiungerlo a uno o più gruppi, rinominarlo, unirlo a un altro capitolo.
-- **Linea**: modificare le mosse, duplicarla in una nuova linea, esportarla, spostarla in un altro corso o capitolo, eliminarla.
+- **Corso**: impararlo, ripassarlo in ordine casuale, renderlo ripassabile subito, sceglierne i gruppi, rinominarlo, eliminarlo. Per eliminare un corso intero devi scrivere `delete` come conferma.
+- **Capitolo**: aggiungere una linea, ripassarlo in ordine casuale, renderlo ripassabile subito, aggiungerlo a uno o più gruppi, rinominarlo, unirlo a un altro capitolo.
+- **Linea**: modificare le mosse, duplicarla in una nuova linea, metterla in pausa o riprenderla, esportarla, spostarla in un altro corso o capitolo, eliminarla.
 
 ### Gruppi di corsi
 
-Con **Nuovo gruppo** (accanto al filtro) crei una raccolta da studiare a parte, per esempio il repertorio che giochi adesso. Con la barra crei anche un sottogruppo: `Attivi/Siciliana`. Un gruppo non sposta niente: raccoglie corsi interi e singoli capitoli, anche di corsi diversi, e ogni capitolo resta comunque nel suo corso. L'icona cartella su un corso o su un capitolo apre le spunte dei gruppi: puoi metterlo in più gruppi insieme o toglierlo, e scrivere il nome di un gruppo nuovo. Per un capitolo sono spuntati anche i gruppi dove sta il corso intero: togliendo la spunta esce solo quel capitolo, gli altri restano. Dentro un gruppo, il pulsante **Capitoli in questo gruppo** (la spunta sul corso) elenca tutti i capitoli del corso: scegli quali ci stanno, per esempio 80 capitoli di uno studio nel gruppo della Siciliana e gli altri 20 in quello della Francese, mentre il corso intero resta in Archivio. Accanto al corso compare "80 di 100 capitoli" quando nel gruppo ce n'è solo una parte. Nel Repertorio il corso compare col suo contenuto in ogni gruppo che lo contiene, e fuori dai gruppi se il corso intero non sta in nessuno. Su ogni gruppo puoi impararlo, renderlo ripassabile subito, aggiungere un sottogruppo, rinominarlo o scioglierlo (corsi, capitoli e sottogruppi salgono di un livello, nessuna linea viene eliminata).
+Con **Nuovo gruppo** (accanto al filtro) crei una raccolta da studiare a parte, per esempio il repertorio che giochi adesso. Con la barra crei anche un sottogruppo: `Attivi/Siciliana`. Un gruppo non sposta niente: raccoglie corsi interi e singoli capitoli, anche di corsi diversi, e ogni capitolo resta comunque nel suo corso. L'icona cartella su un corso o su un capitolo apre le spunte dei gruppi: puoi metterlo in più gruppi insieme o toglierlo, e scrivere il nome di un gruppo nuovo. Per un capitolo sono spuntati anche i gruppi dove sta il corso intero: togliendo la spunta esce solo quel capitolo, gli altri restano. Dentro un gruppo, il pulsante **Capitoli in questo gruppo** (la spunta sul corso) elenca tutti i capitoli del corso: scegli quali ci stanno, per esempio 80 capitoli di uno studio nel gruppo della Siciliana e gli altri 20 in quello della Francese, mentre il corso intero resta in Archivio. Accanto al corso compare "80 di 100 capitoli" quando nel gruppo ce n'è solo una parte. Nel Repertorio il corso compare col suo contenuto in ogni gruppo che lo contiene, e fuori dai gruppi se il corso intero non sta in nessuno. Su ogni gruppo puoi impararlo, ripassarlo in ordine casuale, renderlo ripassabile subito, aggiungere un sottogruppo, rinominarlo o scioglierlo (corsi, capitoli e sottogruppi salgono di un livello, nessuna linea viene eliminata).
 
 Quando esiste almeno un gruppo, in alto accanto al contatore dei ripassi compare il menu del **gruppo attivo**. Scegliendo un gruppo, Impara, Ripassa, Repertorio, Esplora, Statistiche, ricerca ed esportazione lavorano solo sui suoi corsi, sottogruppi compresi; il contatore conta solo i suoi ripassi. "Tutti i corsi" toglie il filtro. La scelta resta salvata su quel dispositivo; la serie di giorni di studio conta sempre tutto.
 
