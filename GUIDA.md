@@ -96,7 +96,7 @@ A quel punto la linea esce da "da imparare" e torna in **Ripassa** quando è il 
 
 **Ripassare in anticipo.** Prima di un torneo, l'icona dell'orologio su un corso o un capitolo rende le sue linee ripassabili subito. Il resto della cadenza non cambia.
 
-**Ripasso casuale.** Le frecce incrociate su un gruppo, un corso o un capitolo avviano un ripasso di tutte le sue linee già imparate, scadute o no, in ordine casuale. In Ripassa, **Ripasso casuale** fa lo stesso con tutto il repertorio (o col gruppo attivo). Le valutazioni contano come in un ripasso normale, e una linea ripassata esce subito dalla lista a sinistra.
+**Ripasso casuale.** Le frecce incrociate su un gruppo, un corso o un capitolo avviano il ripasso delle sue linee da ripassare oggi, in ordine casuale. In Ripassa, **Ripasso casuale** fa lo stesso con tutto il repertorio (o col gruppo attivo). Le valutazioni contano come in un ripasso normale, e una linea ripassata esce subito dalla lista a sinistra.
 
 **Mettere in pausa.** Una linea in pausa esce dal ripasso: niente scadenze, badge o ripasso casuale finché non la riprendi. La cadenza e le statistiche restano. La metti in pausa col pulsante **Pausa** mentre la ripassi, o con l'icona pausa sulla sua riga in Repertorio, che serve anche a riprenderla.
 

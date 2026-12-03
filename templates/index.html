@@ -83,7 +83,7 @@
             <div id="workspace">
                 <div id="train-sidebar">
                     <div id="session-title">Sessione</div>
-                    <button class="lichess-btn session-shuffle" id="btn-shuffle-all" onclick="reviewShuffled(null, null, null, event)" title="Tutte le varianti imparate, scadute o no, in ordine casuale" hidden>Ripasso casuale</button>
+                    <button class="lichess-btn session-shuffle" id="btn-shuffle-all" onclick="reviewShuffled(null, null, null, event)" title="Le varianti da ripassare, in ordine casuale" hidden>Ripasso casuale</button>
                     <div id="session-list"></div>
                 </div>
                 <div id="left-col">
@@ -881,15 +881,15 @@
         renderSessionSidebar('course', true);
         startTraining(all[0].id, 'course');
     }
-    // Ripasso in ordine casuale delle varianti gia' imparate e non in pausa, scadute o no: tutto il
+    // Ripasso in ordine casuale delle varianti da ripassare adesso (scadute, non in pausa): tutto il
     // gruppo attivo, un gruppo, un corso o un capitolo. Si valutano come un ripasso normale.
     function reviewShuffled(course, chapter, group, event) {
         if (event && event.stopPropagation) event.stopPropagation();
         let vs = (cachedLists.repertoire || []).filter(function(v) {
-            return isLearned(v) && !v.paused && inGroup(v, group)
+            return srsState(v).cls === 'srs-due' && inGroup(v, group)
                 && (!course || (v.course || 'Varie') === course) && (!chapter || (v.chapter || 'Generale') === chapter);
         });
-        if (!vs.length) { showToast(tr("Nessuna variante imparata da ripassare qui."), 'error'); return; }
+        if (!vs.length) { showToast(tr("Niente da ripassare qui."), 'error'); return; }
         for (let i = vs.length - 1; i > 0; i--) { let j = Math.floor(Math.random() * (i + 1)), t = vs[i]; vs[i] = vs[j]; vs[j] = t; }
         let where = chapter ? dn(chapter) : course ? dn(course) : (group || focusGroup) ? groupName(group || focusGroup) : tr("tutto il repertorio");
         startCustomSession(vs.map(function(v) { return v.id; }), tr("Ripasso casuale") + ' · ' + where, true);
