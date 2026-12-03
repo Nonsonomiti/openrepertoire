@@ -96,7 +96,7 @@ The line then leaves the "to learn" list and comes back in **Review** when it's 
 
 **Reviewing ahead of time.** Before a tournament, the clock icon on a course or chapter makes its lines reviewable now. The schedule isn't otherwise changed.
 
-**Random review.** The crossed arrows on a group, course or chapter start a review of all its learned lines, due or not, in random order. In Review, **Random review** does the same for the whole repertoire (or the active group). Ratings count as in a normal review.
+**Random review.** The crossed arrows on a group, course or chapter start a review of all its learned lines, due or not, in random order. In Review, **Random review** does the same for the whole repertoire (or the active group). Ratings count as in a normal review, and a reviewed line leaves the list on the left straight away.
 
 **Pausing.** A paused line is out of review: no due dates, badge or random review until you resume it. Its schedule and statistics stay. Pause it with the **Pause** button while reviewing it, or with the pause icon on its row in Repertoire, which also resumes it.
 

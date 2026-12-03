@@ -655,7 +655,7 @@
     let cachedLists = { learn: [], review: [], repertoire: [] };
     let currentListMode = '';
     let sessionKind = null;   // 'learn' | 'review' | 'read' | 'course' | null — sessione attiva
-    let sessionList = null, sessionCourse = '', sessionTitle = null;   // "Impara" ristretta a un corso o a una scelta (snapshot fuori da cachedLists)
+    let sessionList = null, sessionCourse = '', sessionTitle = null, sessionReview = false;   // sessionReview: ripasso casuale, la variante ripassata esce dalla lista   // "Impara" ristretta a un corso o a una scelta (snapshot fuori da cachedLists)
     // Gruppi: raccolte annidate ("Attivi/Siciliana") di corsi interi e singoli capitoli, salvate sul
     // server. Non spostano nulla: un capitolo resta nel suo corso e puo' stare in piu' gruppi. Il gruppo
     // attivo (menu in alto) restringe cachedLists, quindi Impara, Ripassa, Repertorio, Esplora e Statistiche.
@@ -862,7 +862,7 @@
         sessionList = all;
         sessionCourse = course;
         sessionTitle = title;
-        sessionKind = 'course';
+        sessionKind = 'course'; sessionReview = false;
         setNavActive('impara');   // è una sessione "Impara" (ristretta al corso): evidenzia Impara nella nav
         showView('train');
         renderSessionSidebar('course', true);
@@ -871,10 +871,10 @@
     }
     // Sessione su varianti scelte da fuori (dall'area Personale: le linee che servono contro un
     // avversario). Stesso allenamento della sessione-corso, con un titolo suo.
-    function startCustomSession(ids, title) {
+    function startCustomSession(ids, title, review) {
         let all = ids.map(function(id) { return globalVariantsMap[id]; }).filter(Boolean);
         if (!all.length) { showToast(tr("Nessuna variante da allenare."), 'error'); return; }
-        sessionList = all; sessionCourse = ''; sessionTitle = title; sessionKind = 'course';
+        sessionList = all; sessionCourse = ''; sessionTitle = title; sessionKind = 'course'; sessionReview = !!review;
         showArea('corsi'); lsSet('area', 'corsi'); lsSet('lastNav_corsi', 'ripassa');
         setNavActive('ripassa');
         showView('train');
@@ -892,7 +892,7 @@
         if (!vs.length) { showToast(tr("Nessuna variante imparata da ripassare qui."), 'error'); return; }
         for (let i = vs.length - 1; i > 0; i--) { let j = Math.floor(Math.random() * (i + 1)), t = vs[i]; vs[i] = vs[j]; vs[j] = t; }
         let where = chapter ? dn(chapter) : course ? dn(course) : (group || focusGroup) ? groupName(group || focusGroup) : tr("tutto il repertorio");
-        startCustomSession(vs.map(function(v) { return v.id; }), tr("Ripasso casuale") + ' · ' + where);
+        startCustomSession(vs.map(function(v) { return v.id; }), tr("Ripasso casuale") + ' · ' + where, true);
     }
     function reviewShuffledGroup(path, event) { reviewShuffled(null, null, path, event); }
 
@@ -1423,6 +1423,7 @@
         let meta = t => t ? '<span class="row-meta">' + t + '</span>' : '';
         let out = [], courseHtml = {}, courseVars = {}, keyOrder = [];
         let eager = isRep && !!($('#rep-filter').val() || '').trim();   // filtro: tutto aperto sui risultati
+        let shuffled = isSession && mode === 'course' && sessionReview;    // ripasso casuale: tutte imparate, niente spunta
         for (let k in _lazy) if (k.endsWith('_' + listId)) delete _lazy[k];
         for (let key in grouped) {
             let start = out.length;   // l'HTML del corso si stacca alla fine: nel repertorio va dentro il suo gruppo
@@ -1453,6 +1454,7 @@
             // di migliaia di varianti faceva 17 MB e 200.000 elementi, e Chrome scattava per secondi.
             let rows = vs => vs.map(v => {
                 if (mode === 'review' && srsState(v).cls !== 'srs-due') return '';   // ripassata mentre il capitolo era chiuso
+                if (shuffled && sessionList.indexOf(v) < 0) return '';               // idem nel ripasso casuale
                 let onClickAction = mode === 'read' ? `startReadMode('${v.id}', 'repertoire')` : `startTraining('${v.id}', '${mode}')`;
                 let editLineBtn = isRep ? `<button class="btn-delete" onclick="event.stopPropagation(); openEditor('${v.id}')" title="${tr("Modifica mosse")}" aria-label="${tr("Modifica le mosse della variante")}"><i class="ico i-edit"></i></button>` : '';
                 let forkBtn = isRep ? `<button class="btn-delete" onclick="event.stopPropagation(); openEditor('${v.id}', {fork:true})" title="${tr("Duplica in una nuova variante (fork)")}" aria-label="${tr("Duplica la variante")}"><i class="ico i-copy"></i></button>` : '';
@@ -1462,7 +1464,7 @@
                 let pauseBtn = isRep ? `<button class="btn-delete btn-pause${v.paused ? ' is-on' : ''}" onclick="togglePause('${v.id}', event)" title="${v.paused ? tr("Riprendi nel ripasso") : tr("Metti in pausa (fuori dal ripasso)")}" aria-pressed="${!!v.paused}" aria-label="${tr("Metti in pausa la variante")}"><i class="ico i-pause"></i></button>` : '';
                 let vDelBtn = isSession ? '' : `<button class="btn-delete" onclick="deleteVariation('${v.id}', event)" title="${tr("Elimina variante")}" aria-label="${tr("Elimina la variante")}"><i class="ico i-x"></i></button>`;
                 let learned = isLearned(v);
-                let flair = (isSession && mode !== 'review') ? `<span class="flair ${learned ? 'done' : 'todo'}">${learned ? '✓' : '•'}</span>` : '';
+                let flair = (isSession && mode !== 'review' && !shuffled) ? `<span class="flair ${learned ? 'done' : 'todo'}">${learned ? '✓' : '•'}</span>` : '';
                 // Pallino stato SRS (solo lista repertorio): nuova / da ripassare / programmata
                 let st = isRep ? srsState(v) : null;
                 let srsDot = st ? `<span class="srs-dot ${st.cls}" title="${st.lab}" aria-label="${tr("Stato ripasso")}: ${st.lab}"></span>` : '';
@@ -1817,6 +1819,10 @@
         if (sessionKind === 'review' && !due) {
             $(row).remove();
             $('#session-title').text((tr("Da ripassare") + ' · ') + cachedLists.review.length);
+        } else if (sessionKind === 'course' && sessionReview && !due) {   // ripasso casuale: come Ripassa
+            sessionList = (sessionList || []).filter(function(x) { return x.id !== o.id; });
+            $(row).remove();
+            $('#session-title').text(sessionTitle + ' · ' + sessionList.length);
         }
     }
 
