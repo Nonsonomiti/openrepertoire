@@ -109,6 +109,7 @@
                         <button class="btn btn-read" onclick="prevMoveRead()">← Indietro</button>
                         <button class="btn btn-read" onclick="nextMoveRead()">Avanti →</button>
                     </div>
+                    <div class="panel-box note-box" id="read-note" style="display:none"></div>
                     <div id="annotation-box"></div>
                     <div id="train-chips"></div>
                 </div>
@@ -138,6 +139,18 @@
                     <div id="repertoire-wrapper"><div id="repertoire-list"></div></div>
                 </div>
                 <div class="rep-col-side">
+                    <div class="panel-box">
+                        <div class="panel-title" role="button" tabindex="0" onclick="toggleNotesPanel()"><div>Note sulle posizioni<small id="notes-count" class="notes-count"></small></div><span>▼</span></div>
+                        <div id="notes-content" style="display:none; margin-top:10px; border-top:1px solid var(--border-color); padding-top:10px;">
+                            <select id="notes-filter" class="import-select" onchange="renderNotes()" aria-label="Filtra note" style="margin-top:0">
+                                <option value="">Tutte</option>
+                                <option value="analisi">Manca analisi</option>
+                                <option value="chiave">Posizioni chiave</option>
+                                <option value="idea">Idee</option>
+                            </select>
+                            <div id="notes-list"></div>
+                        </div>
+                    </div>
                     <div class="panel-box">
                         <div class="panel-title" role="button" tabindex="0" onclick="$('#create-content').slideToggle(200)">Crea / modifica <span>▼</span></div>
                         <div id="create-content" style="display:none; margin-top: 10px; border-top: 1px solid var(--border-color); padding-top: 10px;">
@@ -248,16 +261,7 @@
                     <div id="explore-meta" class="explore-meta"></div>
                 </div>
                 <div id="explore-right">
-                    <div class="panel-box note-box">
-                        <div class="note-tags">
-                            <span class="panel-title">Nota</span>
-                            <button class="note-tag" data-tag="chiave" onclick="noteToggleTag(this)">Posizione chiave</button>
-                            <button class="note-tag" data-tag="analisi" onclick="noteToggleTag(this)">Manca analisi</button>
-                            <button class="note-tag" data-tag="idea" onclick="noteToggleTag(this)">Idea</button>
-                            <button class="lichess-btn" id="note-save" onclick="noteSave()" disabled>Salva</button>
-                        </div>
-                        <textarea id="note-text" class="import-select" placeholder="Idee, piani, cosa approfondire…" oninput="noteDirty()"></textarea>
-                    </div>
+                    <div class="panel-box note-box" id="explore-note"></div>
                     <div id="explore-compare">
                     <div class="panel-box" id="explore-repbox">
                         <div class="panel-title">Continuazioni nel repertorio</div>
@@ -304,18 +308,6 @@
                     <div class="panel-box" id="explore-ends-box" style="display:none;">
                         <div class="panel-title">Linee che finiscono qui</div>
                         <div id="explore-ends-list"></div>
-                    </div>
-                    <div class="panel-box">
-                        <div class="panel-title" role="button" tabindex="0" onclick="$('#notes-content').slideToggle(200, function() { let o = $(this).is(':visible'); try { localStorage.setItem('notesOpen', o ? '1' : '0'); } catch (e) {} if (o) loadNotes(); });">Note sulle posizioni <span>▼</span></div>
-                        <div id="notes-content" style="display:none; margin-top:10px; border-top:1px solid var(--border-color); padding-top:10px;">
-                            <select id="notes-filter" class="import-select" onchange="renderNotes()" style="margin-top:0">
-                                <option value="">Tutte</option>
-                                <option value="analisi">Manca analisi</option>
-                                <option value="chiave">Posizioni chiave</option>
-                                <option value="idea">Idee</option>
-                            </select>
-                            <div id="notes-list"></div>
-                        </div>
                     </div>
                     <div class="panel-box">
                         <div class="panel-title" role="button" tabindex="0" onclick="$('#transp-content').slideToggle(200); loadTranspositions();">Trasposizioni & conflitti <span>▼</span></div>
@@ -819,7 +811,7 @@
         let none = function(txt) {
             currentVariation = null;
             resetTrainBoard();
-            $('#train-head').hide(); $('#train-chips').empty(); $('#read-controls').hide();
+            $('#train-head').hide(); $('#train-chips').empty(); $('#read-controls, #read-note').hide();
             $('#annotation-box').hide(); $('#move-progress').empty();
             $('#title').text(mode === 'review' ? tr("Ripasso") : tr("Impara"));
             setStatus(txt, 'good');
@@ -1204,7 +1196,7 @@
     let extraBoards = [];   // scacchiere dell'area Personale (personal.js): stesse impostazioni delle altre
     function changeBoardTheme() {
         let theme = $('#board-theme-select').val();
-        $('#board, #explore-board, #edit-board, #setup-board, .px-board').removeClass(BOARD_THEMES).addClass(theme !== 'classic' ? 'theme-' + theme : '');
+        $('#board, #explore-board, #edit-board, #setup-board, .px-board, .note-mini').removeClass(BOARD_THEMES).addClass(theme !== 'classic' ? 'theme-' + theme : '');
         localStorage.setItem('boardTheme', theme);
     }
 
@@ -1233,14 +1225,27 @@
     function applyPieceCss() {
         let roles = { pawn: 'P', knight: 'N', bishop: 'B', rook: 'R', queen: 'Q', king: 'K' }, css = '';
         for (let r in roles) ['white', 'black'].forEach(function(c) {
-            css += '.cg-wrap piece.' + r + '.' + c + '{background-image:url("' + pieceThemeFn(c[0] + roles[r]) + '")}';
+            css += '.cg-wrap piece.' + r + '.' + c + ',.note-mini piece.' + r + '.' + c + '{background-image:url("' + pieceThemeFn(c[0] + roles[r]) + '")}';
         });
         let el = document.getElementById('piece-css');
         if (!el) { el = document.createElement('style'); el.id = 'piece-css'; document.head.appendChild(el); }
         el.textContent = css;
     }
 
+    // Righe di corsi e capitoli chiusi: si scrivono solo quando li apri (vedi renderList)
+    let _lazy = {};
+    function lazyBox(id, html, vs) { _lazy[id] = { html: html, vs: vs }; return ''; }
+    function fillLazy(id) {
+        let z = _lazy[id], el = document.getElementById(id);
+        if (!z || !el) return;
+        delete _lazy[id];
+        el.innerHTML = z.html();
+    }
+    function fillLazyFor(listId, id) {   // scrive i contenitori chiusi della lista che contengono la variante
+        for (let k in _lazy) if (k.endsWith('_' + listId) && document.getElementById(k) && _lazy[k].vs.some(function(v) { return v.id === id; })) { fillLazy(k); return fillLazyFor(listId, id); }
+    }
     function toggleCourse(id) {
+        fillLazy(id);
         $('#' + id).slideToggle(200, function() {
             expandedCourses[id] = $(this).is(':visible');
             try { localStorage.setItem('expanded', JSON.stringify(expandedCourses)); } catch (e) {}
@@ -1416,17 +1421,20 @@
         // altrimenti su ogni riga.
         let sideName = p => (p === 'black' ? tr("Nero") : tr("Bianco"));
         let meta = t => t ? '<span class="row-meta">' + t + '</span>' : '';
-        let out = [], courseHtml = {};
+        let out = [], courseHtml = {}, courseVars = {}, keyOrder = [];
+        let eager = isRep && !!($('#rep-filter').val() || '').trim();   // filtro: tutto aperto sui risultati
+        for (let k in _lazy) if (k.endsWith('_' + listId)) delete _lazy[k];
         for (let key in grouped) {
             let start = out.length;   // l'HTML del corso si stacca alla fine: nel repertorio va dentro il suo gruppo
             let course = key.slice(key.indexOf(GROUP_SEP) + 1);
             let chapters = grouped[key], chapterKeys = Object.keys(chapters);
-            let all = [].concat.apply([], chapterKeys.map(k => chapters[k]));
+            let all = courseVars[key] = [].concat.apply([], chapterKeys.map(k => chapters[k]));
             let sides = new Set(all.map(v => v.perspective === 'black' ? 'black' : 'white'));
             let courseSide = sides.size === 1 ? [...sides][0] : null;
             let safeCourse = key.replace(/[^a-zA-Z0-9]/g, '_') + '_' + listId;
             let cExpanded = expandedCourses[safeCourse];
             if (cExpanded === undefined) cExpanded = !isRep;
+            cExpanded = cExpanded || eager;
 
             let learnBtn = isRep ? `<button class="btn-delete" onclick="learnCourse('${esc(course)}', event)" title="${tr("Impara questo corso")}" aria-label="${tr("Impara il corso")} ${escHtml(course)}"><i class="ico i-play"></i></button>` : '';
             let cRenameBtn = isRep ? `<button class="btn-delete" onclick="renameCourse('${esc(course)}', event)" title="${tr("Rinomina corso")}" aria-label="${tr("Rinomina il corso")} ${escHtml(course)}"><i class="ico i-edit"></i></button>` : '';
@@ -1441,58 +1449,56 @@
             let cShufBtn = isRep ? `<button class="btn-delete" onclick="reviewShuffled('${esc(course)}', null, null, event)" title="${tr("Ripasso casuale del corso")}" aria-label="${tr("Ripasso casuale del corso")} ${escHtml(course)}"><i class="ico i-shuffle"></i></button>` : '';
             let cMeta = [courseSide ? sideName(courseSide) : '', isRep ? countMeta(all) : '', partial].filter(Boolean).join(' · ');
             out.push(`<div class="course-header" role="button" tabindex="0" onclick="toggleCourse('${safeCourse}')"><span>${escHtml(dn(course))}${meta(cMeta)}</span><span>${learnBtn}${cShufBtn}${cNowBtn}${chSelBtn}${grpBtn}${cRenameBtn}${delBtn}▼</span></div>`);
-            out.push(`<div id="${safeCourse}" class="course-content" style="display: ${cExpanded ? 'block' : 'none'};">`);
-
+            // Un contenitore chiuso resta vuoto finche' non lo apri (fillLazy): scrivere tutte le righe
+            // di migliaia di varianti faceva 17 MB e 200.000 elementi, e Chrome scattava per secondi.
+            let rows = vs => vs.map(v => {
+                if (mode === 'review' && srsState(v).cls !== 'srs-due') return '';   // ripassata mentre il capitolo era chiuso
+                let onClickAction = mode === 'read' ? `startReadMode('${v.id}', 'repertoire')` : `startTraining('${v.id}', '${mode}')`;
+                let editLineBtn = isRep ? `<button class="btn-delete" onclick="event.stopPropagation(); openEditor('${v.id}')" title="${tr("Modifica mosse")}" aria-label="${tr("Modifica le mosse della variante")}"><i class="ico i-edit"></i></button>` : '';
+                let forkBtn = isRep ? `<button class="btn-delete" onclick="event.stopPropagation(); openEditor('${v.id}', {fork:true})" title="${tr("Duplica in una nuova variante (fork)")}" aria-label="${tr("Duplica la variante")}"><i class="ico i-copy"></i></button>` : '';
+                let expBtn = isRep ? `<button class="btn-delete" onclick="event.stopPropagation(); exportPGN({ids:'${v.id}'})" title="${tr("Esporta questa variante (PGN)")}" aria-label="${tr("Esporta la variante in PGN")}"><i class="ico i-download"></i></button>` : '';
+                let courseBtn = isRep ? `<button class="btn-delete" onclick="editVarCourse('${v.id}', event)" title="${tr("Sposta in corso")}" aria-label="${tr("Sposta la variante in un altro corso")}"><i class="ico i-book"></i></button>` : '';
+                let moveBtn = isRep ? `<button class="btn-delete" onclick="editVarChapter('${v.id}', event)" title="${tr("Sposta in capitolo")}" aria-label="${tr("Sposta la variante in un altro capitolo")}"><i class="ico i-folder"></i></button>` : '';
+                let pauseBtn = isRep ? `<button class="btn-delete btn-pause${v.paused ? ' is-on' : ''}" onclick="togglePause('${v.id}', event)" title="${v.paused ? tr("Riprendi nel ripasso") : tr("Metti in pausa (fuori dal ripasso)")}" aria-pressed="${!!v.paused}" aria-label="${tr("Metti in pausa la variante")}"><i class="ico i-pause"></i></button>` : '';
+                let vDelBtn = isSession ? '' : `<button class="btn-delete" onclick="deleteVariation('${v.id}', event)" title="${tr("Elimina variante")}" aria-label="${tr("Elimina la variante")}"><i class="ico i-x"></i></button>`;
+                let learned = isLearned(v);
+                let flair = (isSession && mode !== 'review') ? `<span class="flair ${learned ? 'done' : 'todo'}">${learned ? '✓' : '•'}</span>` : '';
+                // Pallino stato SRS (solo lista repertorio): nuova / da ripassare / programmata
+                let st = isRep ? srsState(v) : null;
+                let srsDot = st ? `<span class="srs-dot ${st.cls}" title="${st.lab}" aria-label="${tr("Stato ripasso")}: ${st.lab}"></span>` : '';
+                // Spunta di selezione: serve a esportare piu' varianti scelte a mano in un
+                // unico PGN, con le stesse opzioni di compressione del pannello.
+                let selBox = isRep ? `<input type="checkbox" class="var-sel" onclick="event.stopPropagation(); toggleVarSel('${v.id}', this.checked)"${selectedIds.has(v.id) ? ' checked' : ''} title="${tr("Seleziona per l'esportazione")}" aria-label="${tr("Seleziona la variante per l'esportazione")}">` : '';
+                return `<div class="var-container${v.paused ? ' is-paused' : ''}${currentVariation && currentVariation.id === v.id ? ' is-active' : ''}" data-var-id="${v.id}">${selBox}${flair}${srsDot}<div class="var-item" ${isRep ? 'role="button" tabindex="0"' : ''} onclick="${onClickAction}">${v.displayTitle}${courseSide ? '' : meta(sideName(v.perspective))}</div>${editLineBtn}${forkBtn}${pauseBtn}${expBtn}${courseBtn}${moveBtn}${vDelBtn}</div>`;
+            }).join('');
             let showChapters = isRep || chapterKeys.length > 1;
-            chapterKeys.forEach(chap => {
-                if (showChapters) {
-                    let safeChap = (key + '__' + chap).replace(/[^a-zA-Z0-9]/g, '_') + '_' + listId;   // lo stesso capitolo puo' stare in piu' gruppi
-                    let chExpanded = expandedCourses[safeChap];
-                    // Capitoli chiusi di default; aperto solo quello della variante attiva
-                    if (chExpanded === undefined) chExpanded = !!(currentVariation && (currentVariation.course || 'Varie') === course && (currentVariation.chapter || 'Generale') === chap);
-                    let addBtn = isRep ? `<button class="btn-delete" onclick="newVariationIn('${esc(course)}', '${esc(chap)}', event)" title="${tr("Aggiungi una variante a questo capitolo")}" aria-label="${tr("Aggiungi una variante al capitolo")} ${escHtml(chap)}"><i class="ico i-plus"></i></button>` : '';
-                    let editBtn = isRep ? `<button class="btn-delete" onclick="renameChapter('${esc(course)}', '${esc(chap)}', event)" title="${tr("Rinomina capitolo")}" aria-label="${tr("Rinomina il capitolo")} ${escHtml(chap)}"><i class="ico i-edit"></i></button>` : '';
-                    let mergeBtn = isRep ? `<button class="btn-delete" onclick="mergeChapter('${esc(course)}', '${esc(chap)}', event)" title="${tr("Unisci a un altro capitolo")}" aria-label="${tr("Unisci il capitolo")} ${escHtml(chap)}"><i class="ico i-link"></i></button>` : '';
-                    let chGrpBtn = isRep ? `<button class="btn-delete" onclick="editGroups('${esc(course)}', '${esc(chap)}', event)" title="${tr("Aggiungi il capitolo a un gruppo")}" aria-label="${tr("Gruppi del capitolo")} ${escHtml(chap)}"><i class="ico i-folder"></i></button>` : '';
-                    let nowBtn = isRep ? `<button class="btn-delete" onclick="reviewNow('${esc(course)}', '${esc(chap)}', event)" title="${tr("Rendi ripassabili adesso le varianti del capitolo")}" aria-label="${tr("Rendi ripassabile adesso il capitolo")} ${escHtml(chap)}"><i class="ico i-clock"></i></button>` : '';
-                    let shufBtn = isRep ? `<button class="btn-delete" onclick="reviewShuffled('${esc(course)}', '${esc(chap)}', null, event)" title="${tr("Ripasso casuale del capitolo")}" aria-label="${tr("Ripasso casuale del capitolo")} ${escHtml(chap)}"><i class="ico i-shuffle"></i></button>` : '';
-                    out.push(`<div class="chapter-header" role="button" tabindex="0" onclick="toggleCourse('${safeChap}')"><span>${escHtml(dn(chap))}${isRep ? meta(countMeta(chapters[chap])) : ''}</span><span>${addBtn}${shufBtn}${nowBtn}${chGrpBtn}${editBtn}${mergeBtn}▾</span></div>`);
-                    out.push(`<div id="${safeChap}" class="chapter-content" style="display: ${chExpanded ? 'block' : 'none'};">`);
-                }
-
-                chapters[chap].forEach(v => {
-                    let onClickAction = mode === 'read' ? `startReadMode('${v.id}', 'repertoire')` : `startTraining('${v.id}', '${mode}')`;
-                    let editLineBtn = isRep ? `<button class="btn-delete" onclick="event.stopPropagation(); openEditor('${v.id}')" title="${tr("Modifica mosse")}" aria-label="${tr("Modifica le mosse della variante")}"><i class="ico i-edit"></i></button>` : '';
-                    let forkBtn = isRep ? `<button class="btn-delete" onclick="event.stopPropagation(); openEditor('${v.id}', {fork:true})" title="${tr("Duplica in una nuova variante (fork)")}" aria-label="${tr("Duplica la variante")}"><i class="ico i-copy"></i></button>` : '';
-                    let expBtn = isRep ? `<button class="btn-delete" onclick="event.stopPropagation(); exportPGN({ids:'${v.id}'})" title="${tr("Esporta questa variante (PGN)")}" aria-label="${tr("Esporta la variante in PGN")}"><i class="ico i-download"></i></button>` : '';
-                    let courseBtn = isRep ? `<button class="btn-delete" onclick="editVarCourse('${v.id}', event)" title="${tr("Sposta in corso")}" aria-label="${tr("Sposta la variante in un altro corso")}"><i class="ico i-book"></i></button>` : '';
-                    let moveBtn = isRep ? `<button class="btn-delete" onclick="editVarChapter('${v.id}', event)" title="${tr("Sposta in capitolo")}" aria-label="${tr("Sposta la variante in un altro capitolo")}"><i class="ico i-folder"></i></button>` : '';
-                    let pauseBtn = isRep ? `<button class="btn-delete btn-pause${v.paused ? ' is-on' : ''}" onclick="togglePause('${v.id}', event)" title="${v.paused ? tr("Riprendi nel ripasso") : tr("Metti in pausa (fuori dal ripasso)")}" aria-pressed="${!!v.paused}" aria-label="${tr("Metti in pausa la variante")}"><i class="ico i-pause"></i></button>` : '';
-                    let vDelBtn = isSession ? '' : `<button class="btn-delete" onclick="deleteVariation('${v.id}', event)" title="${tr("Elimina variante")}" aria-label="${tr("Elimina la variante")}"><i class="ico i-x"></i></button>`;
-                    let learned = isLearned(v);
-                    let flair = (isSession && mode !== 'review') ? `<span class="flair ${learned ? 'done' : 'todo'}">${learned ? '✓' : '•'}</span>` : '';
-                    // Pallino stato SRS (solo lista repertorio): nuova / da ripassare / programmata
-                    let st = isRep ? srsState(v) : null;
-                    let srsDot = st ? `<span class="srs-dot ${st.cls}" title="${st.lab}" aria-label="${tr("Stato ripasso")}: ${st.lab}"></span>` : '';
-                    // Spunta di selezione: serve a esportare piu' varianti scelte a mano in un
-                    // unico PGN, con le stesse opzioni di compressione del pannello.
-                    let selBox = isRep ? `<input type="checkbox" class="var-sel" onclick="event.stopPropagation(); toggleVarSel('${v.id}', this.checked)"${selectedIds.has(v.id) ? ' checked' : ''} title="${tr("Seleziona per l'esportazione")}" aria-label="${tr("Seleziona la variante per l'esportazione")}">` : '';
-                    out.push(`<div class="var-container${v.paused ? ' is-paused' : ''}" data-var-id="${v.id}">${selBox}${flair}${srsDot}<div class="var-item" ${isRep ? 'role="button" tabindex="0"' : ''} onclick="${onClickAction}">${v.displayTitle}${courseSide ? '' : meta(sideName(v.perspective))}</div>${editLineBtn}${forkBtn}${pauseBtn}${expBtn}${courseBtn}${moveBtn}${vDelBtn}</div>`);
-                });
-
-                if (showChapters) out.push('</div>');
-            });
-            out.push('</div>');
+            let inner = () => chapterKeys.map(chap => {
+                if (!showChapters) return rows(chapters[chap]);
+                let safeChap = (key + '__' + chap).replace(/[^a-zA-Z0-9]/g, '_') + '_' + listId;   // lo stesso capitolo puo' stare in piu' gruppi
+                let chExpanded = expandedCourses[safeChap];
+                // Capitoli chiusi di default; aperto solo quello della variante attiva
+                if (chExpanded === undefined) chExpanded = !!(currentVariation && (currentVariation.course || 'Varie') === course && (currentVariation.chapter || 'Generale') === chap);
+                chExpanded = chExpanded || eager;
+                let addBtn = isRep ? `<button class="btn-delete" onclick="newVariationIn('${esc(course)}', '${esc(chap)}', event)" title="${tr("Aggiungi una variante a questo capitolo")}" aria-label="${tr("Aggiungi una variante al capitolo")} ${escHtml(chap)}"><i class="ico i-plus"></i></button>` : '';
+                let editBtn = isRep ? `<button class="btn-delete" onclick="renameChapter('${esc(course)}', '${esc(chap)}', event)" title="${tr("Rinomina capitolo")}" aria-label="${tr("Rinomina il capitolo")} ${escHtml(chap)}"><i class="ico i-edit"></i></button>` : '';
+                let mergeBtn = isRep ? `<button class="btn-delete" onclick="mergeChapter('${esc(course)}', '${esc(chap)}', event)" title="${tr("Unisci a un altro capitolo")}" aria-label="${tr("Unisci il capitolo")} ${escHtml(chap)}"><i class="ico i-link"></i></button>` : '';
+                let chGrpBtn = isRep ? `<button class="btn-delete" onclick="editGroups('${esc(course)}', '${esc(chap)}', event)" title="${tr("Aggiungi il capitolo a un gruppo")}" aria-label="${tr("Gruppi del capitolo")} ${escHtml(chap)}"><i class="ico i-folder"></i></button>` : '';
+                let nowBtn = isRep ? `<button class="btn-delete" onclick="reviewNow('${esc(course)}', '${esc(chap)}', event)" title="${tr("Rendi ripassabili adesso le varianti del capitolo")}" aria-label="${tr("Rendi ripassabile adesso il capitolo")} ${escHtml(chap)}"><i class="ico i-clock"></i></button>` : '';
+                let shufBtn = isRep ? `<button class="btn-delete" onclick="reviewShuffled('${esc(course)}', '${esc(chap)}', null, event)" title="${tr("Ripasso casuale del capitolo")}" aria-label="${tr("Ripasso casuale del capitolo")} ${escHtml(chap)}"><i class="ico i-shuffle"></i></button>` : '';
+                return `<div class="chapter-header" role="button" tabindex="0" onclick="toggleCourse('${safeChap}')"><span>${escHtml(dn(chap))}${isRep ? meta(countMeta(chapters[chap])) : ''}</span><span>${addBtn}${shufBtn}${nowBtn}${chGrpBtn}${editBtn}${mergeBtn}▾</span></div>`
+                     + `<div id="${safeChap}" class="chapter-content" style="display: ${chExpanded ? 'block' : 'none'};">${chExpanded ? rows(chapters[chap]) : lazyBox(safeChap, () => rows(chapters[chap]), chapters[chap])}</div>`;
+            }).join('');
+            out.push(`<div id="${safeCourse}" class="course-content" style="display: ${cExpanded ? 'block' : 'none'};">${cExpanded ? inner() : lazyBox(safeCourse, inner, all)}</div>`);
             courseHtml[key] = out.splice(start).join('');
         }
-        let html = treeMode ? groupTreeHtml(grouped, courseHtml, listId, isRep)
+        let html = treeMode ? groupTreeHtml(grouped, courseHtml, listId, isRep, keyOrder)
                                                 : Object.keys(grouped).map(function(c) { return courseHtml[c]; }).join('');
         list.innerHTML = html || ('<p class="empty-msg">' + tr("Nessuna variante presente.") + '</p>');
         // Sidebar coi gruppi: la lista della sessione prende l'ordine dell'albero, cosi' "prossima
         // variante" va gruppo per gruppo come la vedi (una variante in due gruppi conta al primo).
         if (isSession && treeMode) {
             let seen = {}, order = [];
-            list.querySelectorAll('.var-container').forEach(function(e) { let id = e.dataset.varId; if (!seen[id]) { seen[id] = 1; order.push(globalVariantsMap[id]); } });
+            keyOrder.forEach(function(k) { courseVars[k].forEach(function(v) { if (!seen[v.id]) { seen[v.id] = 1; order.push(v); } }); });
             if (order.length === dataArray.length) order.forEach(function(v, i) { dataArray[i] = v; });
         }
         updateVarSelUI();   // la lista si ridisegna spesso: tiene allineato il contatore
@@ -1500,7 +1506,8 @@
 
     // Repertorio coi gruppi: gruppi e sottogruppi sopra i loro corsi e capitoli, poi i corsi fuori dai gruppi.
     // Un gruppo vuoto si vede (appena creato va riempito), tranne mentre filtri per testo.
-    function groupTreeHtml(grouped, courseHtml, listId, tools) {   // tools: pulsanti e gruppi vuoti (solo Repertorio)
+    function groupTreeHtml(grouped, courseHtml, listId, tools, order) {   // tools: pulsanti e gruppi vuoti (solo Repertorio); order: chiavi nell'ordine scritto
+        let put = function(c) { order.push(c); return courseHtml[c]; };
         let filtering = !tools || !!($('#rep-filter').val() || '').trim();
         let courses = Object.keys(grouped), byGroup = {};
         let keyGroup = function(k) { let i = k.indexOf(GROUP_SEP); return i < 0 ? '' : k.slice(0, i); };
@@ -1518,10 +1525,10 @@
             return `<div class="group-header" role="button" tabindex="0" onclick="toggleCourse('${safe}')"><span><i class="ico i-folder"></i>${escHtml(groupName(p))}<span class="row-meta">${!tools ? vs.length : vs.length ? countMeta(vs) : tr("vuoto")}</span></span>`
                 + `<span>${tools ? btn('learnGroup', 'i-play', tr("Impara il gruppo")) + btn('reviewShuffledGroup', 'i-shuffle', tr("Ripasso casuale del gruppo")) + btn('reviewNowGroup', 'i-clock', tr("Rendi ripassabili adesso le varianti del gruppo")) + btn('newGroup', 'i-plus', tr("Nuovo sottogruppo")) + btn('renameGroup', 'i-edit', tr("Rinomina il gruppo")) + btn('dissolveGroup', 'i-x', tr("Sciogli il gruppo")) : ''}▼</span></div>`
                 + `<div id="${safe}" class="group-content" style="display: ${open ? 'block' : 'none'};">`
-                + kids.map(node).join('') + (byGroup[p] || []).map(function(c) { return courseHtml[c]; }).join('') + '</div>';
+                + kids.map(node).join('') + (byGroup[p] || []).map(put).join('') + '</div>';
         }
         return shown.filter(function(p) { return !groupParent(p); }).map(node).join('')
-             + (byGroup[''] || []).map(function(c) { return courseHtml[c]; }).join('');
+             + (byGroup[''] || []).map(put).join('');
     }
 
     function groupsPost(body) {
@@ -1674,8 +1681,7 @@
         let meta = $('#rep-filter-meta');
         if (q) {
             meta.text(list.length + (' ' + tr("di") + ' ') + all.length + (' ' + tr("varianti"))).show();
-            $('#repertoire-wrapper').show();
-            $('#repertoire-list .course-content, #repertoire-list .chapter-content').show();   // filtro: espandi i match
+            $('#repertoire-wrapper').show();   // i match sono gia' aperti (renderList col filtro)
         } else { meta.hide(); }
     }
 
@@ -2017,17 +2023,19 @@
         showView('explore');
         setTimeout(function() {
             if (!_exploreInit) initExploreBoard();
-            explorePerspective = dominantPerspective();
+            let at = _exploreAt; _exploreAt = null;
+            explorePerspective = (at && at.persp) || dominantPerspective();
             exploreOrient = explorePerspective;
             populateExploreControls();
+            if (at) $('#explore-course').val('');   // la nota vale per tutto il repertorio
             exploreCourse = $('#explore-course').val() || '';
             if (exploreBoard) exploreBoard.set({ orientation: exploreOrient });
             $('#transp-list').data('loaded', false);
             if (localStorage.getItem('dbOpen') === '1') {   // il database resta aperto fra le sessioni
                 $('#db-content').show(); $('#explore-compare').addClass('split');
             }
-            if (localStorage.getItem('notesOpen') === '1') { $('#notes-content').show(); loadNotes(); }
-            exploreReset();
+            if (at) { explorePath = at.path.slice(); exploreForward = []; exploreLoad(); }
+            else exploreReset();
         }, 20);
     }
     function exploreFlip() { exploreOrient = (exploreOrient === 'white') ? 'black' : 'white'; if (exploreBoard) exploreBoard.set({ orientation: exploreOrient }); }
@@ -2069,7 +2077,7 @@
         }
         let bc = sans.length ? sans.map((s, i) => (i % 2 === 0 ? (Math.floor(i/2)+1) + '. ' : '') + s).join(' ') : tr("Posizione iniziale");
         $('#explore-breadcrumb').text(bc);
-        noteShow(d);
+        noteBind($('#explore-note'), { fen: d.fen, path: d.path.slice(), persp: explorePerspective, course: exploreCourse || '' }, d.note);
         $('#explore-meta').html(`${tr("Tratto")}: <b>${d.turn === 'w' ? tr("Bianco") : tr("Nero")}</b> · ${tr("raggiunta da")} <b>${d.reached_by}</b> ${d.reached_by === 1 ? tr("variante") : tr("varianti")}` + (d.transposition ? (' · <span style="color:var(--accent-orange)">' + tr("trasposizione") + '</span>') : '')
             + (d.is_hole ? ('<div class="hole-banner">⚠ ' + tr("Buco di copertura: tocca a te ma nessuna mossa preparata. Aggiungine una con l'editor.") + '</div>') : ''));
 
@@ -2097,44 +2105,100 @@
     }
 
     // --- NOTE SULLE POSIZIONI (testo dell'utente, in personal.json: mai nei commenti del repertorio) ---
+    // Un solo editor, montato in Esplora e nella lettura; l'elenco sta nel Repertorio.
     const NOTE_LABELS = { chiave: tr("Posizione chiave"), analisi: tr("Manca analisi"), idea: tr("Idea") };
-    let _noteAt = null, _noteDirty = false, _notes = [];
-    function noteTags() { return $('.note-tag.on').map(function() { return $(this).data('tag'); }).get(); }
-    function noteDirty() { _noteDirty = true; $('#note-save').prop('disabled', false); }
-    function noteToggleTag(el) { $(el).toggleClass('on'); noteDirty(); }
-    function noteShow(d) {
-        if (_noteDirty && _noteAt && _noteAt.fen !== d.fen) noteSave();   // cambiando posizione la nota non si perde
-        _noteAt = { fen: d.fen, path: d.path.slice() };
-        let n = d.note || {};
-        $('.note-tag').each(function() { $(this).toggleClass('on', (n.tags || []).indexOf($(this).data('tag')) >= 0); });
-        $('#note-text').val(n.text || '');
-        _noteDirty = false; $('#note-save').prop('disabled', true);
+    let _noteAt = null, _noteBox = null, _noteDirty = false, _notes = [], _noteByKey = {}, _exploreAt = null;
+    // Senza en passant: chess.js lo scrive dopo ogni spinta doppia, python-chess solo se la presa e' legale
+    function noteKey(fen) { return fen.split(' ').slice(0, 3).join(' '); }
+    function noteEditorHtml() {
+        return `<div class="note-tags"><span class="panel-title">${tr("Nota")}</span>`
+            + ['chiave', 'analisi', 'idea'].map(t => `<button class="note-tag" data-tag="${t}" aria-pressed="false" onclick="noteToggleTag(this)">${NOTE_LABELS[t]}</button>`).join('')
+            + `<button class="lichess-btn note-save" onclick="noteSave()" disabled>${tr("Salva")}</button></div>`
+            + `<textarea class="import-select note-text" rows="1" placeholder="${escHtml(tr("Idee, piani, cosa approfondire") + '…')}" aria-label="${escHtml(tr("Nota"))}" oninput="noteDirty(); noteFit(this)"></textarea>`;
+    }
+    function noteFit(el) {   // il riquadro cresce col testo (bordi compresi: box-sizing border-box)
+        el.style.height = 'auto';
+        el.style.height = (el.scrollHeight + el.offsetHeight - el.clientHeight) + 'px';
+    }
+    function noteDirty() { _noteDirty = true; if (_noteBox) _noteBox.find('.note-save').prop('disabled', false); }
+    function noteToggleTag(el) { $(el).toggleClass('on').attr('aria-pressed', $(el).hasClass('on')); noteDirty(); }
+    // Lega l'editor alla posizione; cambiando posizione la nota lasciata a meta' si salva
+    function noteBind(box, at, note) {
+        if (_noteDirty && _noteAt) {
+            if (_noteAt.fen === at.fen && _noteBox && _noteBox.is(box)) return;   // stessa posizione: non pestare cio' che stai scrivendo
+            noteSave();
+        }
+        _noteBox = box; _noteAt = at;
+        let tags = (note && note.tags) || [];
+        box.find('.note-tag').each(function() { let on = tags.indexOf($(this).data('tag')) >= 0; $(this).toggleClass('on', on).attr('aria-pressed', on); });
+        box.find('.note-text').val((note && note.text) || '').each(function() { noteFit(this); });
+        _noteDirty = false; box.find('.note-save').prop('disabled', true);
+    }
+    function noteBindRead() {
+        let v = currentVariation, fen = game.fen();
+        noteBind($('#read-note'), { fen: fen, persp: v.perspective, course: v.course || '',
+            path: v.startFen ? null : v.moves.slice(0, moveIndex).map(m => m.uci) }, _noteByKey[noteKey(fen)]);
     }
     function noteSave() {
-        if (!_noteAt) return;
-        let body = { fen: _noteAt.fen, path: _noteAt.path, tags: noteTags(), text: $('#note-text').val(), course: exploreCourse || '' };
-        _noteDirty = false; $('#note-save').prop('disabled', true);
+        if (!_noteAt || !_noteBox) return;
+        let box = _noteBox;
+        let body = { fen: _noteAt.fen, path: _noteAt.path, perspective: _noteAt.persp, course: _noteAt.course,
+            tags: box.find('.note-tag.on').map(function() { return $(this).data('tag'); }).get(), text: box.find('.note-text').val() };
+        _noteDirty = false; box.find('.note-save').prop('disabled', true);
         $.ajax({ url: '/api/notes', type: 'POST', contentType: 'application/json', data: JSON.stringify(body),
-            success: function(r) { showToast(r.note ? tr("Nota salvata") : tr("Nota eliminata"), 'success'); if ($('#notes-content').is(':visible')) loadNotes(); },
+            success: function(r) { showToast(r.note ? tr("Nota salvata") : tr("Nota eliminata"), 'success'); loadNotes(); },
             error: function() { showToast(tr("Nota non salvata"), 'error'); } });
     }
     function loadNotes() {
-        $.get('/api/notes', function(d) { _notes = d.notes; renderNotes(); });
+        $.get('/api/notes', function(d) {
+            _notes = d.notes; _noteByKey = {};
+            _notes.forEach(function(n) { _noteByKey[noteKey(n.fen)] = n; });
+            renderNotes();
+            if (phase === 'READ' && currentVariation && $('#read-note').is(':visible') && !_noteDirty) noteBindRead();
+        });
+    }
+    function toggleNotesPanel() {
+        $('#notes-content').slideToggle(200);   // sempre chiuso all'avvio: si apre solo a richiesta
     }
     function notePathText(path) {
         let g = new Chess(), out = [];
         path.forEach(function(u, i) { let mv = playUci(g, u); if (mv) out.push((i % 2 === 0 ? (Math.floor(i / 2) + 1) + '. ' : '') + mv.san); });
         return out.join(' ') || tr("Posizione iniziale");
     }
+    function boardThemeClass() { let t = lsGet('boardTheme') || 'green'; return t !== 'classic' ? 'theme-' + t : ''; }
+    // Scacchiera statica in miniatura: stessi pezzi e colori della scacchiera grande
+    const MINI_ROLES = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+    function miniBoardHtml(fen, flip) {
+        let out = '';
+        fen.split(' ')[0].split('/').forEach(function(row, r) {
+            let c = 0;
+            for (let ch of row) {
+                if (ch >= '1' && ch <= '8') { c += +ch; continue; }
+                let x = flip ? 7 - c : c, y = flip ? 7 - r : r;
+                out += `<piece class="${MINI_ROLES[ch.toLowerCase()]} ${ch < 'a' ? 'white' : 'black'}" style="left:${x * 12.5}%;top:${y * 12.5}%"></piece>`;
+                c++;
+            }
+        });
+        return `<span class="note-mini ${boardThemeClass()}">${out}</span>`;
+    }
     function renderNotes() {
         let f = $('#notes-filter').val();
         let list = _notes.filter(function(n) { return !f || n.tags.indexOf(f) >= 0; });
-        $('#notes-list').html(list.length ? list.map(function(n, i) { return `
-            <div class="note-item" onclick="noteOpen(${_notes.indexOf(n)})">
-                ${n.tags.map(t => `<span class="note-chip ${t}">${NOTE_LABELS[t]}</span>`).join('')}
-                <div class="n-line">${n.path ? escHtml(notePathText(n.path)) : (tr("Fuori dal repertorio") + ' · ') + escHtml(n.fen.split(' ')[0])} · <a href="${escHtml(noteLichessUrl(n))}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Lichess ↗</a></div>
-                ${n.text ? `<div class="n-text">${escHtml(n.text)}</div>` : ''}
-            </div>`; }).join('') : ('<div class="empty-msg">' + tr("Nessuna nota.") + '</div>'));
+        $('#notes-count').text(_notes.length || '');
+        $('#notes-list').html(list.length ? list.map(function(n) {
+            let i = _notes.indexOf(n), open = n.path ? tr("Apri in Esplora") : tr("Apri su Lichess");
+            return `<div class="note-item">
+                <button class="note-mini-btn" onclick="noteOpen(${i})" title="${escHtml(open)}" aria-label="${escHtml(open)}">${miniBoardHtml(n.fen, n.perspective === 'black')}</button>
+                <div class="n-body">
+                    ${n.tags.length ? `<div class="n-chips">${n.tags.map(t => `<span class="note-chip ${t}">${NOTE_LABELS[t]}</span>`).join('')}</div>` : ''}
+                    <div class="n-line">${n.path ? escHtml(notePathText(n.path)) : tr("Fuori dal repertorio")}</div>
+                    ${n.text ? `<div class="n-text" title="${escHtml(n.text)}">${escHtml(n.text)}</div>` : ''}
+                    <div class="n-actions">
+                        ${n.path ? `<button class="n-act" onclick="noteOpen(${i})">${tr("Apri in Esplora")}</button>` : ''}
+                        <a class="n-act" href="${escHtml(noteLichessUrl(n))}" target="_blank" rel="noopener">Lichess ↗</a>
+                    </div>
+                </div>
+            </div>`; }).join('') : ('<div class="empty-msg">' + (f ? tr("Nessuna nota di questo tipo.") : tr("Nessuna nota. Scrivine una in Esplora o mentre leggi una variante.")) + '</div>'));
     }
     // Studio o partita d'origine se c'e'; altrimenti la posizione esatta (l'URL di /analysis non segue le mosse)
     function noteLichessUrl(n) {
@@ -2144,8 +2208,9 @@
     function noteOpen(i) {
         let n = _notes[i];
         if (!n) return;
-        if (!n.path) { window.open(noteLichessUrl(n), '_blank'); return; }
-        explorePath = n.path.slice(); exploreForward = []; exploreLoad();
+        if (!n.path) { window.open(noteLichessUrl(n), '_blank', 'noopener'); return; }
+        _exploreAt = { path: n.path, persp: n.perspective };
+        navTo('esplora');
     }
 
     function loadTranspositions() {
@@ -2636,7 +2701,7 @@
                         loadDueVariations();
                         if (currentVariation && currentVariation.id === id) {
                             currentVariation = null; resetTrainBoard(); $('#title').text(tr("Seleziona una variante"));
-                            $('#status').text(""); $('#annotation-box').hide(); $('#read-controls').hide(); $('#move-progress').empty();
+                            $('#status').text(""); $('#annotation-box').hide(); $('#read-controls, #read-note').hide(); $('#move-progress').empty();
                         }
                     }
                 }
@@ -2657,7 +2722,7 @@
                         loadDueVariations();
                         if (currentVariation && (currentVariation.course || 'Varie') === course) {
                             currentVariation = null; resetTrainBoard(); $('#title').text(tr("Seleziona una variante"));
-                            $('#status').text(""); $('#annotation-box').hide(); $('#read-controls').hide();
+                            $('#status').text(""); $('#annotation-box').hide(); $('#read-controls, #read-note').hide();
                         }
                     }
                 }
@@ -2682,6 +2747,7 @@
     function scrollActiveVarIntoView() {
         let sb = document.getElementById('train-sidebar');
         if (!sb || sb.offsetParent === null || !currentVariation) return;
+        fillLazyFor('session-list', currentVariation.id);
         let el = sb.querySelector(`.var-container[data-var-id="${currentVariation.id}"]`);
         if (!el) return;
         // Espande capitolo/corso della variante attiva se chiusi (così resta visibile durante la sessione)
@@ -2811,6 +2877,7 @@
         }
 
         $('#annotation-box').html(html).show();
+        $('#read-note').show(); noteBindRead();
 
         if (atEnd && moves.length > 0) {
             $('#btn-next-var').click(function() {
@@ -2893,7 +2960,7 @@
                 $('#train-chips').append(('<span>' + tr("Saltate") + ' ') + skip.skipped + (skip.skipped === 1 ? (' ' + tr("mossa già giocata")) : (' ' + tr("mosse già giocate"))) + (' ' + tr("oggi") + '</span>'));
             }
             cgPosition(board, game, lastPlayedUci(), false);
-            setStatus("", null); $('#read-controls').hide();
+            setStatus("", null); $('#read-controls, #read-note').hide();
             updateTitle(); handleStep();
             prefetchNext();
         });
@@ -3260,7 +3327,7 @@
         else html += `<div class="anno-end">${tr("Hai concluso questo elenco.")}</div>`;
 
         $('#annotation-box').html(html).show();
-        $('#read-controls').hide();
+        $('#read-controls, #read-note').hide();
 
         if (nextVar) {
             waitingForAck = true;
@@ -3467,6 +3534,8 @@
         i18nApply(); initTheme(); initBoard(); initBoardSize(); initAnimSpeed(); initPanelSizes();
         $('#sound-toggle').prop('checked', soundOn);
         $('#skip-toggle').prop('checked', skipKnown);
+        $('#explore-note, #read-note').html(noteEditorHtml());
+        loadNotes();
         loadDueVariations();
         // vista iniziale: il Repertorio, o l'ultima sezione dell'area Personale se eri li'
         navTo(lsGet('area') === 'personale' ? (lsGet('lastNav_personale') || 'partite') : 'repertorio');

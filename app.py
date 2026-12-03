@@ -1168,6 +1168,7 @@ def notes_save():
         'fen': board.fen(), 'tags': tags, 'text': text,
         'path': path if path is not None else old.get('path'),
         'course': req.get('course') or old.get('course') or '',
+        'perspective': req.get('perspective') if req.get('perspective') in ('white', 'black') else old.get('perspective', ''),
         'source': req.get('source') or old.get('source') or 'app',
         'url': url if url.startswith('https://lichess.org/') else old.get('url', ''),
         'created': old.get('created') or time.time(), 'updated': time.time()}
