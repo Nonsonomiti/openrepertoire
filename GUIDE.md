@@ -93,7 +93,7 @@ The line then leaves the "to learn" list and comes back in **Review** when it's 
 **During training:**
 
 - **Hint** (H): first shows the piece, then the move. It counts as a mistake.
-- **Blindfold** (B): hides the pieces.
+- **Blindfold** (B): hides the pieces. A field appears below the board where you type the move and press Enter: `Nf3`, `exd5`, `O-O` (`0-0` works too), `e8=Q`, or coordinates such as `g1f3`. A typed move counts like a dragged one; a move that can't be played from the position doesn't count as a mistake. With the field empty, Space moves on as usual, and Esc leaves the field. It also works in the position drills (weak spots and branch points).
 - **Flip** (F): turns the board round.
 - **Analyse on Lichess**: opens the position on the Lichess site.
 - **Pause**: takes the line out of review and moves on to the next one.

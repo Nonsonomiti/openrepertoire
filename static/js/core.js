@@ -515,7 +515,45 @@ function toggleBlind() {
     let on = !$('#board').hasClass('blind');
     $('#board').toggleClass('blind', on);
     $('#btn-blind').attr('aria-pressed', on).toggleClass('is-on', on);
+    // alla cieca le mosse si scrivono: il campo compare sotto la scacchiera (trascinare resta possibile)
+    $('#move-entry').prop('hidden', !on);
+    $('#move-entry-msg').text('');
+    if (on) $('#move-input').val('').focus();
 }
+
+// Mosse da tastiera: SAN inglese (Nf3, exd5, O-O, e8=Q) o coordinate (g1f3, e7e8q). In italiano valgono anche
+// le iniziali italiane (C cavallo, A alfiere, T torre, D donna, R re) quando la mossa inglese non c'e'.
+const IT_PIECES = { C: 'N', A: 'B', T: 'R', D: 'Q', R: 'K' };
+function parseTypedMove(text, fen) {
+    let t = String(text || '').trim().replace(/[!?+#]+$/, '').replace(/0/g, 'O').replace(/^o-o/i, function(m) { return m.toUpperCase(); });
+    if (!t) return null;
+    let tries = [t];
+    if (/^[nrqk][a-h1-8x]/.test(t)) tries.push(t[0].toUpperCase() + t.slice(1));   // nf3 -> Nf3 (b resta pedone)
+    let m = /^([a-h][1-8])-?([a-h][1-8])=?([qrbn])?$/i.exec(t);
+    if (m) tries.push({ from: m[1].toLowerCase(), to: m[2].toLowerCase(), promotion: (m[3] || 'q').toLowerCase() });
+    if (I18N_LANG === 'it' && IT_PIECES[t[0].toUpperCase()]) tries.push(IT_PIECES[t[0].toUpperCase()] + t.slice(1).replace(/=([CATD])$/i, function(x, p) { return '=' + IT_PIECES[p.toUpperCase()]; }));
+    for (let x of tries) {
+        let g = new Chess(fen), mv = null;
+        try { mv = g.move(x, { sloppy: true }); } catch (e) { mv = null; }
+        if (mv) return mv;
+    }
+    return null;
+}
+function submitTypedMove() {
+    let inp = $('#move-input'), text = inp.val();
+    let mv = parseTypedMove(text, game.fen());
+    if (!mv) { $('#move-entry-msg').text(text.trim() ? tr("Mossa non valida qui") + ': ' + text.trim() : ''); inp.select(); return; }
+    let can = (typeof drillActive === 'function' && drillActive()) ? board.state.movable.color === turnColor(game) : canUserMove();
+    if (!can) { $('#move-entry-msg').text(tr("Non è il tuo turno.")); return; }
+    $('#move-entry-msg').text('');
+    inp.val('');
+    onUserMove(mv.from, mv.to);   // come un trascinamento: stessa valutazione (la promozione e' quella della linea)
+}
+$(document).on('keydown', '#move-input', function(e) {
+    // Spazio a campo vuoto fa quello che fa sempre (avanti, prossima variante); Esc lascia il campo
+    if ((e.key === ' ' || e.code === 'Space') && !this.value) { e.preventDefault(); $(document.body).trigger($.Event('keydown', { key: ' ', code: 'Space' })); }
+    else if (e.key === 'Escape') this.blur();
+});
 function updateProgress() {
     let el = $('#move-progress');
     if (!currentVariation) { el.empty(); return; }

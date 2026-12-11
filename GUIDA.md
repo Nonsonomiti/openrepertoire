@@ -93,7 +93,7 @@ A quel punto la linea esce da "da imparare" e torna in **Ripassa** quando è il 
 **Durante l'allenamento:**
 
 - **Suggerimento** (H): mostra prima il pezzo, poi la mossa. Conta come errore.
-- **Alla cieca** (B): nasconde i pezzi.
+- **Alla cieca** (B): nasconde i pezzi. Sotto la scacchiera compare un campo dove scrivere la mossa e premere Invio: `Nf3`, `exd5`, `O-O` (anche `0-0`), `e8=Q`, oppure le coordinate `g1f3`. Valgono anche le iniziali italiane (`Cf3`, `Ab5`, `Te1`, `Dd2`, `Rf1`). Una mossa scritta conta come una trascinata; una mossa che dalla posizione non si può giocare non conta come errore. A campo vuoto Spazio va avanti come sempre, Esc esce dal campo. Funziona anche nell'allenamento su posizioni (punti deboli e bivi).
 - **Gira** (F): ruota la scacchiera.
 - **Analizza su Lichess**: apre la posizione sul sito di Lichess.
 - **Pausa**: toglie la linea dal ripasso e passa alla prossima.

@@ -133,6 +133,11 @@
                         <button class="lichess-btn board-size-btn" onclick="nudgeBoardSize(-40)" title="Rimpicciolisci scacchiera" aria-label="Rimpicciolisci scacchiera">−</button>
                         <button class="lichess-btn board-size-btn" onclick="nudgeBoardSize(40)" title="Ingrandisci scacchiera" aria-label="Ingrandisci scacchiera">+</button>
                     </div>
+                    <form class="move-entry" id="move-entry" onsubmit="submitTypedMove(); return false;" hidden>
+                        <input id="move-input" class="import-select" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Scrivi la mossa: Nf3, exd5, O-O, e2e4" aria-label="Scrivi la mossa" aria-describedby="move-entry-msg">
+                        <button type="submit" class="lichess-btn">Gioca</button>
+                        <div class="move-entry-msg" id="move-entry-msg" role="status" aria-live="polite"></div>
+                    </form>
                     <div class="move-progress" id="move-progress"></div>
                 </div>
                 <div id="right-col">
