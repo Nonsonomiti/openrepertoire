@@ -597,7 +597,7 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 .px-form-btn, .px-controls > .btn { width: auto; margin-top: 0; padding: 8px 18px; }
 .px-collapsible { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-color); }
 #games-acc { margin-bottom: 20px; }
-.px-kpis { grid-template-columns: repeat(4, 1fr); margin-bottom: 20px; }
+.px-kpis { grid-template-columns: repeat(5, 1fr); margin-bottom: 20px; }
 .px-note { margin: -8px 0 18px; }
 .px-note:empty { display: none; }
 #acc-content > .panel-hint { margin: 0 0 12px; }
@@ -630,6 +630,15 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 .px-move:hover { background: var(--accent-soft); }
 .px-acc { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 2px; font-size: var(--fs-sm); color: var(--text-main); border-bottom: 1px solid var(--border-color); }
 .px-acc b { color: var(--text-bright); font-weight: 600; }
+.px-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -8px 0 16px; }
+.px-filters-in { margin: 12px 0 0; }
+.px-filters .exp-ctrl-lab { margin-right: 4px; }
+.px-togs { display: contents; }
+.px-tog { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: var(--fs-xs); color: var(--text-main); background: var(--bg-elev2); border: 1px solid var(--border-color); border-radius: var(--radius-pill); cursor: pointer; user-select: none; }
+.px-tog input { margin: 0; }
+.px-tog span { color: var(--text-faint); }
+.px-tog:has(input:checked) { color: var(--text-bright); border-color: var(--accent); }
+.px-filters .px-period { width: auto; margin-top: 0; padding-top: 4px; padding-bottom: 4px; font-size: var(--fs-xs); }
 .px-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .px-chips:empty { display: none; }
 .px-chip { padding: 5px 10px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-bright); background: var(--bg-elev2); border: 1px solid var(--border-color); border-radius: var(--radius-pill); cursor: pointer; }

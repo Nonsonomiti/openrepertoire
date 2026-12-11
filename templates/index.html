@@ -406,12 +406,15 @@
                 <div id="acc-content" class="px-collapsible">
                     <p class="panel-hint" style="margin-top:0;">Scarica le tue partite da Lichess o Chess.com: sono pubbliche, basta il nome utente. L'app le confronta col repertorio e ti mostra dove hai dimenticato una linea e dove gli avversari ti portano fuori dalla preparazione. Dopo il primo download, Scarica prende solo le partite nuove.</p>
                     <div class="px-form">
-                        <div class="exp-ctrl px-grow"><label class="exp-ctrl-lab" for="acc-lichess">Lichess</label><input id="acc-lichess" class="import-select" placeholder="nome utente" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
-                        <div class="exp-ctrl px-grow"><label class="exp-ctrl-lab" for="acc-chesscom">Chess.com</label><input id="acc-chesscom" class="import-select" placeholder="nome utente" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
+                        <div class="exp-ctrl"><label class="exp-ctrl-lab" for="acc-site">Sito</label>
+                            <select id="acc-site" class="import-select"><option value="lichess">Lichess</option><option value="chesscom">Chess.com</option></select></div>
+                        <div class="exp-ctrl px-grow"><label class="exp-ctrl-lab" for="acc-user">Nome utente</label><input id="acc-user" class="import-select" placeholder="nome utente" autocomplete="off" spellcheck="false" autocapitalize="off" onkeydown="if (event.key === 'Enter') gmSync()"></div>
                         <div class="exp-ctrl"><label class="exp-ctrl-lab" for="acc-max">Partite (le più recenti)</label>
                             <select id="acc-max" class="import-select"><option value="100">100</option><option value="300" selected>300</option><option value="1000">1000</option><option value="3000">3000</option></select></div>
                         <button class="btn px-form-btn" id="acc-sync" onclick="gmSync()">Scarica</button>
                     </div>
+                    <p class="panel-hint">Puoi aggiungere più account, anche dello stesso sito (per esempio quello principale e uno per il blitz).</p>
+                    <label class="exp-sel-lab"><input type="checkbox" id="acc-auto" onchange="gmAutoChanged(this.checked)"><span>Aggiorna da solo quando apri questa sezione <span style="opacity:.7;">(solo le partite nuove, al massimo una volta ogni 15 minuti)</span></span></label>
                     <div id="acc-status" class="edit-status"></div>
                     <div id="acc-list"></div>
                 </div>
@@ -420,9 +423,15 @@
                 <div class="px-controls">
                     <div class="exp-ctrl"><label class="exp-ctrl-lab" for="games-color">Colore</label>
                         <select id="games-color" class="import-select" onchange="gmColorChanged()"><option value="white">Bianco</option><option value="black">Nero</option></select></div>
-                    <div class="exp-ctrl"><label class="exp-ctrl-lab" for="games-account">Account</label>
-                        <select id="games-account" class="import-select" onchange="gmReload()"><option value="">Tutti</option></select></div>
+                    <div class="exp-ctrl"><label class="exp-ctrl-lab" for="games-period">Periodo</label>
+                        <select id="games-period" class="import-select px-period" onchange="gmFiltersChanged()"><option value="0">Tutto</option><option value="3">Ultimi 3 mesi</option><option value="6">Ultimi 6 mesi</option><option value="12">Ultimi 12 mesi</option><option value="24">Ultimi 2 anni</option></select></div>
+                    <div class="exp-ctrl"><label class="exp-ctrl-lab" for="games-sort">Ordina</label>
+                        <select id="games-sort" class="import-select" onchange="gmFiltersChanged()"><option value="freq">Le più frequenti</option><option value="loss">Dove perdi più punti</option></select></div>
                 </div>
+                <div class="px-filters"><span class="exp-ctrl-lab">Cadenza</span><span id="games-speeds" class="px-togs"></span>
+                    <label class="px-tog"><input type="checkbox" id="games-rated" onchange="gmFiltersChanged()">Solo valutate</label></div>
+                <div class="px-filters" id="games-accounts-row" style="display:none;"><span class="exp-ctrl-lab">Account</span><span id="games-accounts" class="px-togs"></span></div>
+                <div id="games-sync-note" class="px-sum-row px-note"></div>
                 <div id="games-kpis" class="kpi-grid px-kpis"></div>
                 <div id="games-other" class="px-sum-row px-note"></div>
                 <div class="px-wrap">
@@ -448,6 +457,10 @@
                             <div class="panel-title">Dove l'avversario è uscito dal repertorio <span class="px-badge" id="games-exits-n"></span></div>
                             <div id="games-exits" class="px-list"></div>
                         </div>
+                        <div class="panel-box">
+                            <div class="panel-title">Le tue linee nelle partite <span class="px-badge" id="games-lines-n"></span></div>
+                            <div id="games-lines" class="px-list"></div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -467,6 +480,9 @@
                         <select id="opp-max" class="import-select"><option value="100">100</option><option value="300" selected>300</option><option value="1000">1000</option></select></div>
                     <button class="btn px-form-btn" onclick="opScan(false)">Analizza</button>
                 </div>
+                <div class="px-filters px-filters-in"><span class="exp-ctrl-lab">Cadenza</span><span id="opp-speeds" class="px-togs"></span>
+                    <label class="px-tog"><input type="checkbox" id="opp-rated" onchange="opFiltersChanged()">Solo valutate</label>
+                    <select id="opp-period" class="import-select px-period" onchange="opFiltersChanged()" aria-label="Periodo"><option value="0">Tutto</option><option value="3">Ultimi 3 mesi</option><option value="6">Ultimi 6 mesi</option><option value="12">Ultimi 12 mesi</option><option value="24">Ultimi 2 anni</option></select></div>
                 <div id="opp-recent" class="px-chips"></div>
                 <div id="opp-status" class="edit-status"></div>
             </div>
