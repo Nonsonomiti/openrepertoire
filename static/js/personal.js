@@ -1222,7 +1222,9 @@ function showDataDir() {
         uiHtmlModal(tr("Cartella dei dati"),
             ('<p>' + tr("Corsi, ripassi, partite e impostazioni stanno in") + ':</p><p><b class="px-url">') + escHtml(r.path) + '</b></p>' +
             ('<p class="panel-hint">' + tr("Per portarli su un altro computer copia i file di questa cartella (repertoire.json, personal.json, games.json, lichess_token.txt).") + ' ') +
-            (tr("Se prima usavi la versione col codice, copia qui i file che avevi accanto ad app.py.") + '</p>'),
+            (tr("Se prima usavi la versione col codice, copia qui i file che avevi accanto ad app.py.") + '</p>') +
+            ('<p class="panel-hint">' + tr("Copie giornaliere di corsi e dati personali nella sottocartella backups (ultime 14)") + ': ' +
+             ((r.backups || []).length ? escHtml(r.backups.slice(0, 2).join(', ')) + (r.backups.length > 2 ? '…' : '') : tr("ancora nessuna")) + '.</p>'),
             [{ label: tr("Chiudi"), cls: 'btn-read' }, { label: tr("Apri la cartella"), fn: function() { pxPost('/api/data_dir'); } }]);
     });
 }
@@ -1354,7 +1356,11 @@ function studyImport() {
             if (!r.success) { stStatus('#study-import-status', escHtml(r.error || '?'), true); return; }
             pxJob(r.job, show).done(function(res) {
                 if (!res.success) { stStatus('#study-import-status', stErr(res.error), true); return; }
-                stStatus('#study-import-status', escHtml(res.imported + ' ' + tr("varianti importate") + ' · ' + (res.courses || []).join(', ')));
+                let other = res.elsewhere || [], nOther = other.reduce(function(a, x) { return a + x.count; }, 0);
+                stStatus('#study-import-status', escHtml(res.imported + ' ' + tr("varianti importate") + ' · ' + (res.courses || []).join(', ') +
+                    (res.already ? ' · ' + res.already + ' ' + tr("già presenti in questo corso") : '') +
+                    (nOther ? ' · ' + nOther + ' ' + tr("linee erano già in altri corsi e restano lì") + ': ' +
+                              other.map(function(x) { return dn(x.course) + ' (' + x.count + ')'; }).join(', ') : '')));
                 showToast(res.imported + ' ' + tr("varianti importate"), 'success');
                 if (focusGroup) showToast(tr("I corsi nuovi sono fuori dai gruppi: li vedi con «Tutti i corsi» in alto."));
                 loadDueVariations();

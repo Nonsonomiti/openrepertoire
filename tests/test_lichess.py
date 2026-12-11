@@ -132,7 +132,10 @@ def test_importa_studio_come_corso(app, client, monkeypatch):
     assert 'clocks=false' in call['url'] and call['headers']['Authorization'] == 'Bearer ' + TOK
     # di nuovo: niente doppioni; col nome del corso scelto vince quello
     r = client.post('/api/lichess/study_import', json={'study': 'AbCd1234', 'course': 'CK'}).get_json()
-    assert wait_job(client, r['job'])['imported'] == 0
+    res = wait_job(client, r['job'])
+    assert res['imported'] == 0 and res['elsewhere'] == [{'course': 'Caro-Kann', 'count': 3}]
+    r = client.post('/api/lichess/study_import', json={'study': 'AbCd1234'}).get_json()
+    assert wait_job(client, r['job'])['already'] == 3
 
 
 def test_importa_studio_con_nome_corso_e_colore(app, client, monkeypatch):

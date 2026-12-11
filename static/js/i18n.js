@@ -146,7 +146,13 @@ const I18N_EN = /*DICT*/{
 "Lo stesso giocatore sull'altro sito": "The same player on the other site",
 "nome utente (facoltativo)": "username (optional)",
 "Fonte": "Source",
-"Tutta la storia su Lichess": "Whole history on Lichess"
+"Tutta la storia su Lichess": "Whole history on Lichess",
+"Cestino":"Bin","Variante nel cestino":"Line moved to the bin","Corso nel cestino":"Course moved to the bin","varianti ripristinate":"lines restored","c'erano già":"were already there",
+"Ripristina":"Restore","Elimina per sempre":"Delete forever","Il cestino è vuoto.":"The bin is empty.","Svuota il cestino":"Empty the bin","Eliminare per sempre tutto il cestino?":"Delete everything in the bin forever?",
+"Corsi e varianti eliminati restano qui 30 giorni, con cadenza e statistiche.":"Deleted courses and lines stay here for 30 days, with their schedule and stats.",
+"Eliminare questa variante? Resta nel cestino per 30 giorni.":"Delete this line? It stays in the bin for 30 days.","Resta nel cestino per 30 giorni.":"It stays in the bin for 30 days.",
+"già presenti in questo corso":"already in this course","linee erano già in altri corsi e restano lì":"lines were already in other courses and stay there",
+"Copie giornaliere di corsi e dati personali nella sottocartella backups (ultime 14)":"Daily copies of courses and personal data in the backups subfolder (last 14)","ancora nessuna":"none yet"
 }/*END*/;
 function tr(s) {
     return (I18N_LANG === 'en' && Object.prototype.hasOwnProperty.call(I18N_EN, s)) ? I18N_EN[s] : s;

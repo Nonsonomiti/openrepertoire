@@ -32,7 +32,7 @@ def test_import_rifiuta_pgn_vuoto(client):
 
 def test_import_linea_principale_con_commenti(app, import_pgn):
     res = import_pgn('[Event "Italiana"]\n\n1. e4 {centro} e5 2. Nf3 Nc6 3. Bc4 *', course='Aperture')
-    assert res == {'success': True, 'imported': 1, 'skipped': 0}
+    assert res == {'success': True, 'imported': 1, 'skipped': 0, 'already': 0, 'elsewhere': []}
     [v] = _vars(app)
     assert v['course'] == 'Aperture'
     assert v['title'] == 'Italiana'
