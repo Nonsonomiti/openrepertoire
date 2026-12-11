@@ -150,16 +150,21 @@ Totali, precisione, giorni di studio di fila, tasso di richiamo degli ultimi 14 
 
 Partite, avversari e finali stanno separati dai corsi (`games.json` e `personal.json`). Costruisci e Sparring richiedono il [token](#10-token-lichess).
 
-**Partite.** Scrivi il tuo nome utente Lichess e/o Chess.com e premi Scarica: le partite sono pubbliche, la password non serve. L'app le confronta col repertorio e ti mostra:
+**Partite.** Scegli il sito, scrivi il tuo nome utente e premi Scarica: le partite sono pubbliche, la password non serve. Puoi aggiungere più account, anche dello stesso sito (per esempio quello principale e uno per il blitz). L'app confronta le partite col repertorio e ti mostra:
 
 - **Dove hai deviato tu**: hai giocato altro dove avevi una mossa preparata. "Ripassa" rimette quelle linee in ripasso.
 - **Dove l'avversario è uscito dal repertorio**: una mossa a cui non hai risposta. "Prepara" apre l'editor con la linea già giocata fino a lì.
+- **Le tue linee nelle partite**: per ogni linea del repertorio, quante partite ci sono passate, la tua percentuale di punti (+vinte =patte −perse) e quante sono arrivate fino alla fine della preparazione. Un clic porta la linea sulla scacchiera, "Apri" la apre nell'esploratore.
+
+Accanto a ogni deviazione e uscita c'è la percentuale di punti che fai in quelle partite (vinta 1, patta ½). "Ordina → Dove perdi più punti" mette in cima le posizioni che ti costano di più, invece delle più frequenti.
+
+**Filtri.** Cadenza (bullet, blitz, rapid, classica, per corrispondenza; nessuna spuntata = tutte), periodo (ultimi 3, 6, 12 mesi, 2 anni o tutto) e "Solo valutate" valgono per i numeri, gli elenchi e la scacchiera. Con più account, le caselle Account scelgono quali contare (nessuna spuntata = tutti). I filtri restano come li hai lasciati. Le partite scaricate prima che l'app salvasse se erano valutate non contano con "Solo valutate": "completa" le riscarica e le sistema.
 
 Sulla scacchiera scorri cosa hai giocato da ogni posizione, con i risultati.
 
-Il primo download prende le ultime partite (100, 300, 1000 o 3000). Dopo, Scarica prende solo le partite nuove. "più vecchie", accanto all'account, aggiunge partite precedenti alla più vecchia che hai; quando le hai tutte compare "tutte". Il download continua in background: vedi quante partite sono arrivate e puoi annullarlo, e le partite già arrivate restano salvate.
+Il primo download prende le ultime partite (100, 300, 1000 o 3000). Dopo, Scarica prende solo le partite nuove. "più vecchie", accanto all'account, aggiunge partite precedenti alla più vecchia che hai; quando le hai tutte compare "tutte". Il download continua in background: vedi quante partite sono arrivate e puoi annullarlo, e le partite già arrivate restano salvate. "aggiorna" scarica le nuove di un account, "Aggiorna tutti" quelle di tutti. Con "Aggiorna da solo quando apri questa sezione" (attiva di serie) le partite nuove arrivano da sole, al massimo una volta ogni 15 minuti.
 
-**Avversario.** Scrivi il nome utente di chi stai per affrontare e il tuo colore. L'app scarica le sue partite pubbliche ("riscarica" aggiunge solo quelle nuove) e ti dice cosa gioca, dove esce dal tuo repertorio e quali tue linee contano contro di lui. "Ripassa queste linee" avvia una sessione solo con quelle.
+**Avversario.** Scrivi il nome utente di chi stai per affrontare e il tuo colore. L'app scarica le sue partite pubbliche ("riscarica" aggiunge solo quelle nuove) e ti dice cosa gioca, dove esce dal tuo repertorio e quali tue linee contano contro di lui. Accanto a ogni sua uscita c'è la percentuale di punti che fa lui in quelle partite. Gli stessi filtri di cadenza, periodo e "Solo valutate" si applicano anche qui. "Ripassa queste linee" avvia una sessione solo con quelle.
 
 **Costruisci.** Crea un repertorio senza corso. Quando tocca a te scegli la mossa; quando tocca all'avversario l'app mostra le sue risposte più giocate nel database e segna quelle ancora da coprire. La soglia la decidi tu (per esempio le risposte giocate in almeno il 5% delle partite). "Salva questa linea" la memorizza e ti riporta all'ultimo bivio dell'avversario. Le linee finiscono in un tuo corso, "Il mio repertorio" di base, e si studiano da Corsi.
 

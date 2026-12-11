@@ -1718,6 +1718,61 @@ def _opening_family(name):
     m = re.match(r'(.*?\b(?:Defense|Defence|Opening|Game|Attack|Gambit|System))\b', name)
     return (m.group(1) if m else name).strip()
 
+# ----- Filtri del resoconto: cadenza, periodo, solo valutate -----
+SPEEDS = ('bullet', 'blitz', 'rapid', 'classical', 'correspondence')
+_SPEED_ALIAS = {'ultraBullet': 'bullet', 'daily': 'correspondence'}   # Lichess / Chess.com -> le 5 classi
+
+def _speed_class(s):
+    return _SPEED_ALIAS.get(s, s or '')
+
+def _filter_args(src):
+    """speeds ('blitz,rapid' o lista; vuoto = tutte), period (mesi; 0 = tutto), rated (solo valutate)
+       -> tupla ordinata, buona come pezzo di chiave di cache."""
+    sp = src.get('speeds') or ''
+    if isinstance(sp, str):
+        sp = sp.split(',')
+    speeds = tuple(sorted(set(x for x in sp if x in SPEEDS))) if isinstance(sp, (list, tuple)) else ()
+    try:
+        months = max(0, min(int(src.get('period') or 0), 240))
+    except (TypeError, ValueError):
+        months = 0
+    rated = src.get('rated') in (True, 1, '1', 'true', 'on')
+    if len(speeds) == len(SPEEDS):
+        speeds = ()
+    return (speeds, months, rated)
+
+def _filter_key(f):
+    """Il periodo e' relativo a oggi: la data entra nella chiave di cache."""
+    return f + ((datetime.now().strftime('%Y-%m-%d'),) if f[1] else ())
+
+def _apply_filters(games, f):
+    """-> (partite che passano i filtri, quante escluse solo perche' non si sa se erano valutate:
+       quelle scaricate prima che l'app lo salvasse)."""
+    speeds, months, rated = f
+    cutoff = (time.time() - months * 30.44 * 86400) * 1000 if months else 0
+    out, unknown = [], 0
+    for g in games:
+        if speeds and _speed_class(g.get('speed')) not in speeds:
+            continue
+        if cutoff and (g.get('ts') or 0) < cutoff:
+            continue
+        if rated and not g.get('rated'):
+            if 'rated' not in g:
+                unknown += 1
+            continue
+        out.append(g)
+    return out, unknown
+
+def _points(result):
+    return 1.0 if result == 'win' else (0.5 if result == 'draw' else 0.0)
+
+def _score_fields(b):
+    """Punteggio di un gruppo di partite: percentuale dei punti e punti persi (per l'ordinamento)."""
+    n = b.get('count') or b.get('games') or 0
+    b['score'] = round(100 * b['pts'] / n) if n else None
+    b['lost'] = round(n - b['pts'], 1)
+    return b
+
 class Cancelled(Exception):
     pass
 
@@ -1877,11 +1932,14 @@ def _games_report(games, color):
        (linee da ripassare) e dove e' uscito l'avversario (risposte da preparare)."""
     idx = _build_index(None, color)
     my_white = (color == 'white')
-    devs, exits, depth, other = {}, {}, [], {}
-    tally = {'games': len(games), 'in_rep': 0, 'covered': 0, 'dev': 0, 'exit': 0}
+    devs, exits, depth, other, lines = {}, {}, [], {}, {}
+    data = idx['data']
+    tally = {'games': len(games), 'in_rep': 0, 'covered': 0, 'dev': 0, 'exit': 0,
+             'pts': sum(_points(g.get('result')) for g in games)}
     for g in sorted(games, key=lambda x: -(x.get('ts') or 0)):   # i campioni mostrati = i piu' recenti
         ucis, sans = g['uci'].split(), g['san'].split()
         st, ply, k, board = _follow(ucis, idx, my_white)
+        pts = _points(g.get('result'))
         if st == 'end' and ply == 0:
             continue                       # mai entrata nel repertorio di questo colore
         if st == 'dev' and ply == 0:       # un'altra prima mossa: un'altra apertura, non una linea dimenticata
@@ -1890,6 +1948,23 @@ def _games_report(games, color):
             continue
         tally['in_rep'] += 1
         depth.append(ply)
+        # la linea del repertorio giocata: quella che finisce nell'ultima posizione in repertorio,
+        # altrimenti la piu' corta che ci passa
+        lk = k if k is not None else _pos_key(board)
+        vids = (idx['ends'].get(lk) or [])[:1] or _lines_through(idx, lk, 1)
+        if vids:
+            ln = lines.get(vids[0])
+            if ln is None:
+                v = data.get(vids[0], {})
+                ln = lines[vids[0]] = {'id': vids[0], 'title': v.get('title', ''), 'course': v.get('course', ''),
+                                       'chapter': v.get('chapter', ''), 'games': 0, 'win': 0, 'draw': 0, 'loss': 0,
+                                       'pts': 0.0, 'full': 0, 'plies': len(v.get('moves') or []),
+                                       'path': None if v.get('startFen') else [m.get('uci') for m in v.get('moves') or []]}
+            ln['games'] += 1
+            ln[g.get('result') if g.get('result') in ('win', 'draw', 'loss') else 'loss'] += 1
+            ln['pts'] += pts
+            if st == 'end' and k is not None:   # arrivata fino alla fine della preparazione
+                ln['full'] += 1
         if st == 'end':
             tally['covered'] += 1
             continue
@@ -1906,14 +1981,33 @@ def _games_report(games, color):
         else:
             b = _exit_bucket(exits, idx, k, ucis, sans, ply, board)
         b['count'] += 1
+        b['pts'] = b.get('pts', 0.0) + pts
         if len(b['games']) < 5:
             b['games'].append(_game_brief(g))
-    devs_l = sorted(devs.values(), key=lambda b: (-b['count'], b['ply']))[:60]
-    for b in devs_l:
+    for b in devs.values():
         b['played'] = [{'move': m, 'count': n} for m, n in sorted(b['played'].items(), key=lambda kv: -kv[1])]
+        _score_fields(b)
+    for b in exits.values():
+        _score_fields(b)
+    for ln in lines.values():
+        _score_fields(ln)
     tally['avg_ply'] = round(sum(depth) / len(depth), 1) if depth else 0
-    return {'tally': tally, 'devs': devs_l, 'exits': sorted(exits.values(), key=lambda b: (-b['count'], b['ply']))[:60],
+    tally['score'] = round(100 * tally['pts'] / len(games)) if games else None
+    # liste complete: l'ordinamento (frequenza o punti persi) e il taglio li fa _report_view
+    return {'tally': tally, 'devs': list(devs.values()), 'exits': list(exits.values()),
+            'lines': sorted(lines.values(), key=lambda x: (-x['games'], x['title']))[:60],
             'other': [{'move': m, 'count': n} for m, n in sorted(other.items(), key=lambda kv: -kv[1])]}
+
+def _report_view(r, sort):
+    """Ordina e taglia deviazioni e uscite: 'freq' = le piu' frequenti, 'loss' = dove perdi piu' punti."""
+    if sort == 'loss':
+        key = lambda b: (-b['lost'], -b['count'], b['ply'])
+    else:
+        key = lambda b: (-b['count'], b['ply'])
+    out = dict(r)
+    out['devs'] = sorted(r['devs'], key=key)[:60]
+    out['exits'] = sorted(r['exits'], key=key)[:60]
+    return out
 
 _gidx_cache = {}   # (firma del file, chi, colore, account) -> indice delle posizioni di quelle partite
 
@@ -1993,10 +2087,13 @@ def _opponent_report(games, my_color):
         if st == 'exit':
             b = _exit_bucket(exits, idx, k, ucis, sans, ply, board)
             b['count'] += 1
+            b['pts'] = b.get('pts', 0.0) + _points(g.get('result'))   # i punti sono suoi
             if len(b['games']) < 5:
                 b['games'].append(_game_brief(g))
     # Linee da ripassare: dalle posizioni del mio repertorio dove le sue partite arrivano piu' spesso e
     # piu' a fondo. Dove la mia preparazione finisce, le linee che finiscono li'; altrove le piu' corte.
+    for b in exits.values():
+        _score_fields(b)
     lines, seen = [], set()
     for k, (cnt, ply) in sorted(reached.items(), key=lambda kv: -(kv[1][0] * (kv[1][1] + 1))):
         for vid in ((idx['ends'].get(k) or [])[:3] or _lines_through(idx, k, 2)):
@@ -2011,9 +2108,19 @@ def _opponent_report(games, my_color):
             'openings': [{'name': n, 'count': c} for n, c in sorted(openings.items(), key=lambda kv: -kv[1])[:6]],
             'exits': sorted(exits.values(), key=lambda b: (-b['count'], b['ply']))[:40], 'lines': lines[:25]}
 
-def _games_of(gd, color, account=''):
-    return [g for g in gd['games'].values()
-            if g.get('color') == color and (not account or g['site'] + ':' + g['user'] == account)]
+def _accounts_arg(v):
+    """account: una chiave 'sito:utente', piu' chiavi separate da virgola o una lista; vuoto = tutti."""
+    if isinstance(v, str):
+        v = v.split(',')
+    return tuple(sorted(set(x for x in v if isinstance(x, str) and ':' in x))) if isinstance(v, (list, tuple)) else ()
+
+def _games_of(gd, color, accounts=(), f=None):
+    """Le tue partite di un colore, degli account scelti, filtrate -> (partite, escluse per 'rated' ignoto)."""
+    if isinstance(accounts, str):
+        accounts = _accounts_arg(accounts)
+    gs = [g for g in gd['games'].values()
+          if g.get('color') == color and (not accounts or g['site'] + ':' + g['user'] in accounts)]
+    return _apply_filters(gs, f) if f else (gs, 0)
 
 def _color_arg(v):
     return v if v in ('white', 'black') else 'white'
@@ -2075,13 +2182,15 @@ def job_cancel(jid):
 @app.route('/api/personal/state', methods=['GET'])
 def personal_state():
     gd = load_games()
-    by_color = {'white': 0, 'black': 0}
+    by_color, by_speed = {'white': 0, 'black': 0}, {}
     for g in gd['games'].values():
         by_color[g['color']] = by_color.get(g['color'], 0) + 1
+        sp = _speed_class(g.get('speed'))
+        by_speed[sp] = by_speed.get(sp, 0) + 1
     opps = sorted(gd['opponents'].items(), key=lambda kv: kv[1].get('fetched') or '', reverse=True)
     running = [_job_view(j) for j in _jobs.values() if j['state'] == 'running']
     return jsonify({'accounts': sorted(gd['accounts'].values(), key=lambda a: (a['site'], a['user'])),
-                    'games': len(gd['games']), 'by_color': by_color, 'jobs': running,
+                    'games': len(gd['games']), 'by_color': by_color, 'by_speed': by_speed, 'jobs': running,
                     'opponents': [{'key': k, 'name': o.get('name'), 'site': o.get('site'), 'n': len(o.get('games') or []),
                                    'fetched': o.get('fetched')} for k, o in opps]})
 
@@ -2109,9 +2218,12 @@ def _sync_account(site, user, n, mode, job=None):
         added = 0
         for r in recs:
             gid = site + ':' + r['id']
-            if gid not in gd['games']:
+            old_g = gd['games'].get(gid)
+            if old_g is None:
                 gd['games'][gid] = r
                 added += 1
+            elif 'rated' not in old_g and 'rated' in r:   # scaricata prima che si salvasse: si completa
+                old_g['rated'] = r['rated']
         mine = [g['ts'] for g in gd['games'].values() if g['site'] == site and g['user'] == user.lower()]
         old = gd['accounts'].get(key) or {}
         complete = not err and len(recs) < n
@@ -2158,17 +2270,25 @@ def games_remove():
 
 @app.route('/api/games/report', methods=['GET'])
 def games_report():
-    color, account = _color_arg(request.args.get('color')), request.args.get('account') or ''
-    ckey = ('mine', _file_sig(GAMES_FILE), _file_sig(DATA_FILE), color, account)
-    return jsonify(_cached_report(ckey, lambda: _games_report(_games_of(load_games(), color, account), color)))
+    """Resoconto delle tue partite. Filtri: account (uno o piu'), speeds, period, rated; sort freq|loss."""
+    a = request.args
+    color, accounts, f = _color_arg(a.get('color')), _accounts_arg(a.get('account') or ''), _filter_args(a)
+    ckey = ('mine', _file_sig(GAMES_FILE), _file_sig(DATA_FILE), color, accounts, _filter_key(f))
+
+    def build():
+        gs, unknown = _games_of(load_games(), color, accounts, f)
+        r = _games_report(gs, color)
+        r['tally']['rated_unknown'] = unknown
+        return r
+    return jsonify(_report_view(_cached_report(ckey, build), a.get('sort')))
 
 @app.route('/api/games/tree', methods=['POST'])
 def games_tree():
     req = request.get_json(silent=True) or {}
-    color, account = _color_arg(req.get('color')), req.get('account') or ''
+    color, accounts, f = _color_arg(req.get('color')), _accounts_arg(req.get('account') or ''), _filter_args(req)
     path = req.get('path') if isinstance(req.get('path'), list) else []
-    ckey = ('mine', _file_sig(GAMES_FILE), color, account)
-    return jsonify(_games_tree(lambda: _games_of(load_games(), color, account), path, color, ckey))
+    ckey = ('mine', _file_sig(GAMES_FILE), color, accounts, _filter_key(f))
+    return jsonify(_games_tree(lambda: _games_of(load_games(), color, accounts, f)[0], path, color, ckey))
 
 OPP_CAP = 3000   # partite tenute per avversario (le piu' recenti)
 
@@ -2212,8 +2332,15 @@ def opponent_scan():
         refresh = bool(o)
         job = _start_job('opponent', key, lambda j: _fetch_opponent(site, user, n, refresh, j))
         return jsonify({'success': True, 'job': _job_view(job)})
-    ckey = ('opp', _file_sig(GAMES_FILE), _file_sig(DATA_FILE), key, my_color)
-    rep = dict(_cached_report(ckey, lambda: _opponent_report(o['games'], my_color)))
+    f = _filter_args(req)
+    ckey = ('opp', _file_sig(GAMES_FILE), _file_sig(DATA_FILE), key, my_color, _filter_key(f))
+
+    def build():
+        gs, unknown = _apply_filters(o['games'], f)
+        r = _opponent_report(gs, my_color)
+        r['rated_unknown'] = unknown
+        return r
+    rep = dict(_cached_report(ckey, build))
     rep.update({'success': True, 'key': key, 'name': o.get('name'), 'site': site, 'fetched': o.get('fetched'),
                 'total': len(o['games'])})
     return jsonify(rep)
@@ -2223,12 +2350,14 @@ def opponent_tree():
     req = request.get_json(silent=True) or {}
     key = req.get('key')
     my_color = _color_arg(req.get('color'))
-    ckey = ('opp', _file_sig(GAMES_FILE), key, my_color)
+    f = _filter_args(req)
+    ckey = ('opp', _file_sig(GAMES_FILE), key, my_color, _filter_key(f))
     path = req.get('path') if isinstance(req.get('path'), list) else []
     if ckey not in _gidx_cache and key not in load_games()['opponents']:
         return jsonify({'error': tr('Avversario non trovato: rianalizzalo.')}), 404
     opp_color = 'black' if my_color == 'white' else 'white'
-    games = lambda: [g for g in (load_games()['opponents'].get(key) or {}).get('games') or [] if g.get('color') == opp_color]
+    games = lambda: _apply_filters([g for g in (load_games()['opponents'].get(key) or {}).get('games') or []
+                                    if g.get('color') == opp_color], f)[0]
     return jsonify(_games_tree(games, path, my_color, ckey))
 
 @app.route('/api/opponent/remove', methods=['POST'])

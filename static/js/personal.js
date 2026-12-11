@@ -157,7 +157,7 @@ function pxExitRows(exits, who, color, back) {
         return '<div class="px-item" role="button" tabindex="0" onclick="' + who + '.nav.goPath(' + who + '.report.exits[' + i + '].path.slice(0, -1))">' +
             '<div class="px-item-main"><b class="db-gap">' + escHtml(x.move) + ('</b> · ' + tr("nessuna risposta preparata") + '</div>') +
             pxAfter(x.path.slice(0, -1)) +
-            '<div class="px-item-sub">' + x.count + (x.count === 1 ? (' ' + tr("partita")) : (' ' + tr("partite"))) + (g ? (' · ' + tr("ultima") + ' ') + pxGameRef(g) : '') + '</div>' +
+            '<div class="px-item-sub">' + x.count + (x.count === 1 ? (' ' + tr("partita")) : (' ' + tr("partite"))) + pxScore(x, who === 'gm') + (g ? (' · ' + tr("ultima") + ' ') + pxGameRef(g) : '') + '</div>' +
             '<button class="btn-delete px-act" onclick="event.stopPropagation(); pxPrepare(' + who + '.report.exits[' + i + '], \'' + color + '\', \'' + back +
             ('\')" title="' + tr("Prepara la risposta nell'editor") + '"><i class="ico i-plus"></i> ' + tr("Prepara") + '</button></div>');
     }).join('');
@@ -169,36 +169,97 @@ function pxKpis(list) {
     return list.map(function(k) { return '<div class="kpi"><div class="kpi-val">' + k[1] + '</div><div class="kpi-lab">' + k[0] + '</div></div>'; }).join('');
 }
 
+// Filtri del resoconto (Partite e Avversario, ricordati per sezione): cadenze, periodo, solo valutate.
+// Nessuna cadenza spuntata = tutte.
+var PX_SPEEDS = [['bullet', "Bullet"], ['blitz', "Blitz"], ['rapid', "Rapid"], ['classical', "Classica"], ['correspondence', "Corrispondenza"]];
+function pxFiltersSaved(who) {
+    try { return JSON.parse(lsGet(who + 'Filters') || '{}') || {}; } catch (e) { return {}; }
+}
+function pxFiltersInit(who, onChange, counts) {   // le caselle delle cadenze, coi valori dell'ultima volta
+    let f = pxFiltersSaved(who), on = (f.speeds || '').split(',');
+    $('#' + who + '-speeds').html(PX_SPEEDS.map(function(sp) {
+        let n = counts ? (counts[sp[0]] || 0) : null;
+        return '<label class="px-tog"><input type="checkbox" value="' + sp[0] + '"' + (on.indexOf(sp[0]) >= 0 ? ' checked' : '') +
+            ' onchange="' + onChange + '()">' + tr(sp[1]) + (n !== null ? ' <span>' + n + '</span>' : '') + '</label>';
+    }).join(''));
+    $('#' + who + '-rated').prop('checked', !!f.rated);
+    $('#' + who + '-period').val(String(f.period || 0));
+}
+function pxFilters(who) {   // -> {speeds, period, rated} per il server; e li ricorda
+    let f = {
+        speeds: $('#' + who + '-speeds input:checked').map(function() { return this.value; }).get().join(','),
+        period: parseInt($('#' + who + '-period').val(), 10) || 0,
+        rated: $('#' + who + '-rated').prop('checked') ? 1 : 0
+    };
+    lsSet(who + 'Filters', JSON.stringify(f));
+    return f;
+}
+function pxScore(x, mine) {   // "fai il 33% dei punti" (partite tue) / "fa il 33% dei punti" (avversario)
+    if (x.score === null || x.score === undefined) return '';
+    return ' · ' + (mine ? tr("fai il") : tr("fa il")) + ' <b>' + x.score + '%</b> ' + tr("dei punti");
+}
+function pxRatedNote(n, fix) {
+    return n ? n + ' ' + (n === 1 ? tr("partita esclusa: scaricata prima che l'app salvasse se era valutata")
+                                  : tr("partite escluse: scaricate prima che l'app salvasse se erano valutate")) + (fix || '') + '.' : '';
+}
+
 // =====================================================================================
 // ---------- PARTITE: le tue partite contro il repertorio ----------
 var gm = { nav: null, color: 'white', colorSet: false, report: null, req: 0, treeReq: 0 };
 function openGames() {
     showView('games');
     setTimeout(function() {
-        if (!gm.nav) gm.nav = pxNav('games-board', gmLoadTree);
-        gmLoadState();
+        if (!gm.nav) {
+            gm.nav = pxNav('games-board', gmLoadTree);
+            $('#acc-auto').prop('checked', lsGet('gamesAuto') !== '0');
+            if (lsGet('gamesSort')) $('#games-sort').val(lsGet('gamesSort'));
+        }
+        gmLoadState(true);
     }, 20);
 }
-function gmLoadState() {
+function gmAutoChanged(on) { lsSet('gamesAuto', on ? '1' : '0'); }
+function gmAccName(a) { return (a.site === 'lichess' ? 'Lichess' : 'Chess.com') + ' · ' + a.name; }
+function gmSelAccounts() { return $('#games-accounts input:checked').map(function() { return this.value; }).get(); }
+function gmParams(extra) {   // colore, account scelti e filtri: per resoconto e albero
+    let f = pxFilters('games');
+    f.sort = $('#games-sort').val();
+    lsSet('gamesSort', f.sort);
+    return $.extend({ color: gm.color, account: gmSelAccounts().join(',') }, f, extra || {});
+}
+function gmFiltersChanged() { lsSet('gamesAccounts', JSON.stringify(gmSelAccounts())); gmReload(); }
+// auto: all'apertura della sezione, se attivo, scarica in silenzio le partite nuove degli account
+// non aggiornati da almeno 15 minuti
+function gmAutoSync(acc) {
+    if (gm.busy || lsGet('gamesAuto') === '0') return;
+    if (Date.now() - (parseInt(lsGet('gamesAutoAt'), 10) || 0) < 15 * 60000) return;   // anche se l'ultimo tentativo e' fallito
+    lsSet('gamesAutoAt', String(Date.now()));
+    let old = acc.filter(function(a) { return !a.synced || (Date.now() - new Date(a.synced).getTime()) > 15 * 60000; });
+    if (old.length) gmDownload(old.map(function(a) { return [a.site, a.name]; }), 'new', { silent: true });
+}
+function gmLoadState(auto) {
     $.get('/api/personal/state', function(s) {
         let acc = s.accounts || [];
-        let li = acc.find(function(a) { return a.site === 'lichess'; }), cc = acc.find(function(a) { return a.site === 'chesscom'; });
-        if (li && !$('#acc-lichess').val()) $('#acc-lichess').val(li.name);
-        if (cc && !$('#acc-chesscom').val()) $('#acc-chesscom').val(cc.name);
-        $('#acc-list').html(acc.map(function(a) {
+        gm.accounts = acc;
+        $('#acc-list').html((acc.length > 1 ? '<div class="px-acc"><span></span><span class="sfn-clear" role="button" tabindex="0" onclick="gmSyncAll()">' +
+            tr("Aggiorna tutti") + '</span></div>' : '') + acc.map(function(a) {
             return '<div class="px-acc"><span>' + (a.site === 'lichess' ? 'Lichess' : 'Chess.com') + ' · <b>' + escHtml(a.name) + '</b> · ' + a.count +
                 (' ' + tr("partite")) + (a.synced ? (' · ' + tr("aggiornato") + ' ') + pxWhen(a.synced) : '') +
+                ' · <span class="sfn-clear" role="button" tabindex="0" onclick="gmDownload([[\'' + esc(a.site) + '\', \'' + esc(a.name) + '\']], \'new\')">' + tr("aggiorna") + '</span>' +
                 (a.all ? (' · ' + tr("tutte")) : (' · <span class="sfn-clear" role="button" tabindex="0" onclick="gmOlder(\'' + esc(a.site) + '\', \'' + esc(a.name) + '\')" title="' +
                     tr("Scarica le partite precedenti alla più vecchia che hai") + '">' + tr("più vecchie") + '</span>')) +
                 '</span><button class="btn-delete" onclick="gmRemove(\'' + esc(a.key) +
                 ('\')" title="' + tr("Togli l'account e le sue partite") + '" aria-label="' + tr("Togli l'account") + '"><i class="ico i-x"></i></button></div>');
         }).join(''));
         $('#acc-head').text(acc.length ? (tr("Account") + ' · ') + acc.map(function(a) { return a.name + ' (' + a.count + ')'; }).join(', ') : tr("Account e download"));
-        let sel = $('#games-account'), cur = sel.val();
-        sel.html(('<option value="">' + tr("Tutti") + '</option>') + acc.map(function(a) {
-            return '<option value="' + escHtml(a.key) + '">' + (a.site === 'lichess' ? 'Lichess' : 'Chess.com') + ' · ' + escHtml(a.name) + '</option>';
+        // account da includere (piu' di uno: caselle; nessuna spuntata = tutti)
+        let cur = $('#games-accounts input').length ? gmSelAccounts() : (function() { try { return JSON.parse(lsGet('gamesAccounts') || '[]'); } catch (e) { return []; } })();
+        $('#games-accounts').html(acc.map(function(a) {
+            return '<label class="px-tog"><input type="checkbox" value="' + escHtml(a.key) + '"' + (cur.indexOf(a.key) >= 0 ? ' checked' : '') +
+                ' onchange="gmFiltersChanged()">' + escHtml(gmAccName(a)) + ' <span>' + a.count + '</span></label>';
         }).join(''));
-        if (acc.some(function(a) { return a.key === cur; })) sel.val(cur);
+        $('#games-accounts-row').toggle(acc.length > 1);
+        if ($('#games-speeds input').length) pxFilters('games');   // la scelta attuale resta, coi conteggi nuovi
+        pxFiltersInit('games', 'gmFiltersChanged', s.by_speed || {});
         let has = s.games > 0;
         $('#games-main').toggle(has);
         if (!has) { $('#acc-content').show(); return; }
@@ -210,31 +271,48 @@ function gmLoadState() {
         }
         gm.nav.setOrient(gm.color);
         gmReload();
+        if (auto) gmAutoSync(acc);
     });
 }
 function gmSync() {
-    let jobs = [['lichess', $('#acc-lichess').val().trim()], ['chesscom', $('#acc-chesscom').val().trim()]].filter(function(j) { return j[1]; });
-    if (!jobs.length) { $('#acc-status').text(tr("Scrivi almeno un nome utente.")).css('color', 'var(--accent-red)'); return; }
-    gmDownload(jobs, 'new');
+    let user = $('#acc-user').val().trim();
+    if (!user) { $('#acc-status').text(tr("Scrivi il nome utente.")).css('color', 'var(--accent-red)'); return; }
+    gmDownload([[$('#acc-site').val(), user]], 'new');
 }
+function gmSyncAll() { gmDownload((gm.accounts || []).map(function(a) { return [a.site, a.name]; }), 'new'); }
 function gmOlder(site, name) { gmDownload([[site, name]], 'older'); }
 // mode 'new': solo le partite nuove dall'ultima volta (al primo download le ultime N);
 // 'older': N partite prima della piu' vecchia gia' scaricata
-function gmDownload(jobs, mode) {
+// opts.silent: aggiornamento automatico, una riga sopra il resoconto e il pannello resta com'e';
+// opts.max: quante partite (di serie quelle scelte nel pannello)
+function gmDownload(jobs, mode, opts) {
     if (gm.busy) return;
-    let max = parseInt($('#acc-max').val(), 10), msgs = [];
-    gm.accFolded = true;   // dopo un download il pannello resta aperto: mostra com'e' andata
+    opts = opts || {};
+    let max = opts.max || parseInt($('#acc-max').val(), 10), msgs = [], errs = [], added = 0;
+    let out = opts.silent ? $('#games-sync-note') : $('#acc-status');
+    if (!opts.silent) gm.accFolded = true;   // dopo un download il pannello resta aperto: mostra com'e' andata
     gm.busy = true;
     $('#acc-sync').prop('disabled', true);
     let next = function() {
         let j = jobs.shift();
-        if (!j) { gm.busy = false; $('#acc-sync').prop('disabled', false); $('#acc-status').html(msgs.join('<br>')).css('color', 'var(--text-dim)'); gmLoadState(); return; }
-        let name = j[0] === 'lichess' ? 'Lichess' : 'Chess.com';
+        if (!j) {
+            gm.busy = false; $('#acc-sync').prop('disabled', false);
+            if (opts.silent) {
+                out.html([added ? (tr("Aggiornate") + ': ') + added + ' ' + (added === 1 ? tr("partita nuova") : tr("partite nuove")) : ''].concat(errs).filter(Boolean).join(' · '));
+                if (added) gmLoadState();
+                return;
+            }
+            out.html(msgs.join('<br>')).css('color', 'var(--text-dim)'); gmLoadState(); return;
+        }
+        let name = (j[0] === 'lichess' ? 'Lichess' : 'Chess.com') + ((gm.accounts || []).length > 1 || opts.silent ? ' · ' + j[1] : '');
         let show = function(n) {
-            $('#acc-status').html(escHtml((tr("Scarico da") + ' ') + name + '… ' + (n ? n + ' ' + tr("partite") : '')) + pxCancelLink()).css('color', 'var(--text-faint)');
+            out.html(escHtml((opts.silent ? tr("Aggiorno le partite") + ' · ' : tr("Scarico da") + ' ') + name + '… ' + (n ? n + ' ' + tr("partite") : '')) + pxCancelLink());
+            if (!opts.silent) out.css('color', 'var(--text-faint)');
         };
         show(0);
         let done = function(r) {
+            if (r.success) added += r.added || 0;
+            if (!r.success) errs.push(name + ': ' + pxErr(r.error));
             msgs.push(name + ': ' + (r.success
                 ? (r.added ? r.added + (r.added === 1 ? (' ' + tr("partita nuova")) : (' ' + tr("partite nuove"))) : tr("nessuna partita nuova")) + ' · ' + r.count + (' ' + tr("in tutto")) +
                   (r.error ? (' · ' + tr("interrotto") + ': ') + pxErr(r.error) : '')
@@ -247,6 +325,11 @@ function gmDownload(jobs, mode) {
     };
     next();
 }
+// partite scaricate prima che l'app salvasse "valutata": riscaricando le ultime si completano
+function gmFixRated() {
+    let n = (gm.accounts || []).reduce(function(a, x) { return Math.max(a, x.count); }, 0);
+    gmDownload((gm.accounts || []).map(function(a) { return [a.site, a.name]; }), 'full', { max: Math.min(3000, n || 300) });
+}
 function gmRemove(key) {
     uiConfirm(tr("Togliere l'account e le sue partite scaricate?"), { danger: true, okText: tr("Togli") }).then(function(ok) {
         if (ok) pxPost('/api/games/remove', { key: key }).done(gmLoadState);
@@ -257,32 +340,48 @@ function gmReload() { gmLoadReport(); gm.nav.goPath([]); }
 function gmLoadReport() {
     let my = ++gm.req;
     $('#games-devs, #games-exits').html(('<div class="empty-msg">' + tr("Confronto col repertorio") + '…</div>'));
-    $.get('/api/games/report', { color: gm.color, account: $('#games-account').val() || '' }, function(r) {
+    $.get('/api/games/report', gmParams(), function(r) {
         if (my !== gm.req) return;
         gm.report = r;
         let t = r.tally, pct = function(n) { return t.in_rep ? Math.round(100 * n / t.in_rep) + '%' : '—'; };
         $('#games-kpis').html(pxKpis([
             [(tr("Partite col") + ' ') + (gm.color === 'white' ? tr("Bianco") : tr("Nero")), t.games],
+            [tr("Punti fatti"), t.score === null || t.score === undefined ? '—' : t.score + '%'],
             [tr("Rimaste nel repertorio fino alla fine della preparazione"), pct(t.covered)],
             [tr("Volte che hai deviato tu"), t.dev],
             [tr("Volte che l'avversario è uscito"), t.exit]
         ]));
         let other = r.other || [], nOther = other.reduce(function(a, o) { return a + o.count; }, 0);
-        $('#games-other').html(nOther ? nOther + (nOther === 1 ? (' ' + tr("partita aperta")) : (' ' + tr("partite aperte"))) + (' ' + tr("con un'altra prima mossa, fuori dal repertorio") + ': ') +
-            other.map(function(o) { return '<b>' + escHtml(o.move) + '</b> ' + o.count; }).join(' · ') : '');
+        let rn = pxRatedNote(t.rated_unknown, ' · <span class="sfn-clear" role="button" tabindex="0" onclick="gmFixRated()">' + tr("completa") + '</span>');
+        $('#games-other').html((rn ? rn + (nOther ? '<br>' : '') : '') + (nOther ? nOther + (nOther === 1 ? (' ' + tr("partita aperta")) : (' ' + tr("partite aperte"))) + (' ' + tr("con un'altra prima mossa, fuori dal repertorio") + ': ') +
+            other.map(function(o) { return '<b>' + escHtml(o.move) + '</b> ' + o.count; }).join(' · ') : ''));
         $('#games-devs-n').text(r.devs.length || '');
         $('#games-devs').html(r.devs.length ? r.devs.map(function(d, i) {
             let g = d.games[0];
             return '<div class="px-item" role="button" tabindex="0" onclick="gm.nav.goPath(gm.report.devs[' + i + '].path)">' +
                 '<div class="px-item-main">' + d.played.map(function(p) { return '<b class="px-bad">' + escHtml(p.move) + '</b>' + (p.count > 1 ? ' ×' + p.count : ''); }).join(', ') +
                 (' ' + tr("invece di") + ' ') + d.expected.map(function(e) { return '<b class="db-ok">' + escHtml(e) + '</b>'; }).join((' ' + tr("o") + ' ')) + '</div>' + pxAfter(d.path) +
-                '<div class="px-item-sub">' + d.count + (d.count === 1 ? (' ' + tr("partita")) : (' ' + tr("partite"))) + (g ? (' · ' + tr("ultima") + ' ') + pxGameRef(g) : '') + '</div>' +
+                '<div class="px-item-sub">' + d.count + (d.count === 1 ? (' ' + tr("partita")) : (' ' + tr("partite"))) + pxScore(d, true) + (g ? (' · ' + tr("ultima") + ' ') + pxGameRef(g) : '') + '</div>' +
                 '<button class="btn-delete px-act" onclick="event.stopPropagation(); gmReviewDev(' + i + (')" title="' + tr("Rimetti in ripasso le linee di questa posizione") + '"><i class="ico i-clock"></i> ' + tr("Ripassa") + '</button></div>');
         }).join('') : ('<div class="empty-msg">' + tr("Nessuna: dove il repertorio aveva una mossa, l'hai giocata.") + '</div>'));
         $('#games-exits-n').text(r.exits.length || '');
         $('#games-exits').html(r.exits.length ? pxExitRows(r.exits, 'gm', gm.color, 'partite')
             : ('<div class="empty-msg">' + tr("Nessuna: gli avversari sono sempre rimasti nella tua preparazione.") + '</div>'));
+        let lines = r.lines || [];
+        $('#games-lines-n').text(lines.length || '');
+        $('#games-lines').html(lines.length ? lines.map(function(l, i) {
+            return '<div class="px-item" role="button" tabindex="0" onclick="gmLine(' + i + ')"><div class="px-item-main">' + escHtml(l.title) + '</div>' +
+                '<div class="px-item-sub">' + escHtml(dn(l.course)) + (l.chapter ? ' · ' + escHtml(dn(l.chapter)) : '') + '</div>' +
+                '<div class="px-item-sub">' + l.games + (l.games === 1 ? (' ' + tr("partita")) : (' ' + tr("partite"))) + pxScore(l, true) +
+                ' (+' + l.win + ' =' + l.draw + ' −' + l.loss + ')' + (' · ' + tr("fino in fondo") + ' ') + l.full + '</div>' +
+                '<button class="btn-delete px-act" onclick="event.stopPropagation(); openExploreLine(\'' + esc(l.id) + '\', 0)" title="' +
+                tr("Apri la linea nell'esploratore") + '"><i class="ico i-book"></i> ' + tr("Apri") + '</button></div>';
+        }).join('') : ('<div class="empty-msg">' + tr("Nessuna partita entra nel repertorio con questi filtri.") + '</div>'));
     });
+}
+function gmLine(i) {   // la linea sulla scacchiera, fin dove arriva
+    let l = gm.report.lines[i];
+    if (l.path) gm.nav.goPath(l.path); else openExploreLine(l.id, 0);
 }
 function gmReviewDev(i) {
     let d = gm.report.devs[i];
@@ -295,7 +394,7 @@ function gmReviewDev(i) {
 function gmLoadTree() {
     let my = ++gm.treeReq;
     $('#games-crumb').text(gm.nav.path.length ? pxSans(gm.nav.path) : tr("Posizione iniziale"));
-    pxPost('/api/games/tree', { color: gm.color, account: $('#games-account').val() || '', path: gm.nav.path }).done(function(t) {
+    pxPost('/api/games/tree', gmParams({ path: gm.nav.path })).done(function(t) {
         if (my !== gm.treeReq) return;
         gm.nav.top = t.moves.length ? t.moves[0].uci : null;
         gm.nav.setBase(t.mine ? t.rep.map(function(r) { return moveArrow(r.uci, 'green'); }) : []);
@@ -312,6 +411,7 @@ function openOpponent() {
         if (!op.nav) {
             op.nav = pxNav('opp-board', opLoadTree);
             $('#opp-color').val(lsGet('oppColor') || dominantPerspective());
+            pxFiltersInit('opp', 'opFiltersChanged', null);
         }
         opLoadRecent();
     }, 20);
@@ -325,13 +425,14 @@ function opLoadRecent() {
     });
 }
 function opPick(site, name) { $('#opp-site').val(site); $('#opp-user').val(name); opScan(false); }
+function opFiltersChanged() { pxFilters('opp'); if (op.key) opScan(false); }
 function opColorChanged() { lsSet('oppColor', $('#opp-color').val()); if (op.key) opScan(false); }
 function opScan(refresh) {
     let user = $('#opp-user').val().trim();
     if (!user) { $('#opp-status').text(tr("Scrivi il nome utente.")).css('color', 'var(--accent-red)'); return; }
     op.color = $('#opp-color').val();
     $('#opp-status').text((tr("Scarico e analizzo le sue partite") + '…')).css('color', 'var(--text-faint)');
-    pxPost('/api/opponent/scan', { site: $('#opp-site').val(), user: user, max: parseInt($('#opp-max').val(), 10), color: op.color, refresh: !!refresh })
+    pxPost('/api/opponent/scan', $.extend({ site: $('#opp-site').val(), user: user, max: parseInt($('#opp-max').val(), 10), color: op.color, refresh: !!refresh }, pxFilters('opp')))
         .done(function(r) {
             if (!r.success) { $('#opp-status').html(pxErr(r.error)).css('color', 'var(--accent-red)'); return; }
             if (r.job) {   // download in background: finito quello, si rilegge il resoconto
@@ -366,6 +467,8 @@ function opRender(r) {
     let html = '<div class="px-sum-h"><b>' + escHtml(r.name) + ('</b> ' + tr("col") + ' ') + theirs + ': ' + n + (n === 1 ? (' ' + tr("partita")) : (' ' + tr("partite"))) + (' (' + tr("su") + ' ') + r.total + (' ' + tr("scaricate") + ')');
     if (n) html += (' · ' + tr("vince il") + ' ') + pct(s.win, n) + (', ' + tr("patta il") + ' ') + pct(s.draw, n) + (', ' + tr("perde il") + ' ') + pct(s.loss, n);
     html += '</div>';
+    let rn = pxRatedNote(r.rated_unknown, ' · <span class="sfn-clear" role="button" tabindex="0" onclick="opScan(true)">' + tr("riscarica") + '</span>');
+    if (rn) html += '<div class="px-sum-row">' + rn + '</div>';
     if (!n) html += ('<div class="empty-msg">' + tr("Nessuna partita col") + ' ') + theirs + (': ' + tr("prova l'altro colore o scarica più partite.") + '</div>');
     if (r.openings.length) html += ('<div class="px-sum-row">' + tr("Gioca soprattutto") + ': ') + r.openings.map(function(o) { return escHtml(o.name) + ' <span class="row-meta">' + pct(o.count, n) + '</span>'; }).join(' · ') + '</div>';
     // le percentuali contano solo le partite che partono come il tuo repertorio: le altre non dicono nulla
@@ -394,7 +497,7 @@ function opLoadTree() {
     if (!op.key) return;
     let my = ++op.treeReq;
     $('#opp-crumb').text(op.nav.path.length ? pxSans(op.nav.path) : tr("Posizione iniziale"));
-    pxPost('/api/opponent/tree', { key: op.key, color: op.color, path: op.nav.path }).done(function(t) {
+    pxPost('/api/opponent/tree', $.extend({ key: op.key, color: op.color, path: op.nav.path }, pxFilters('opp'))).done(function(t) {
         if (my !== op.treeReq) return;
         op.nav.top = t.moves.length ? t.moves[0].uci : null;
         op.nav.setBase(t.mine ? t.rep.map(function(r) { return moveArrow(r.uci, 'green'); }) : []);

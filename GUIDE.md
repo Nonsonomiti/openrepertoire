@@ -150,16 +150,21 @@ Totals, accuracy, your study streak, recall rate over the last 14 days, accuracy
 
 Games, opponents and endgames are stored separately from your courses (`games.json` and `personal.json`). Build and Sparring need the [token](#10-lichess-token).
 
-**Games.** Enter your Lichess and/or Chess.com username and press Download: games are public, so no password is needed. The app compares them with your repertoire and shows:
+**Games.** Pick the site, enter your username and press Download: games are public, so no password is needed. You can add several accounts, even on the same site (for example your main one and one for blitz). The app compares the games with your repertoire and shows:
 
 - **Where you deviated**: you played something else where you had a prepared move. "Review" puts those lines back into review.
 - **Where the opponent left the repertoire**: a move you have no reply to. "Prepare" opens the editor with the line already played up to there.
+- **Your lines in your games**: for each repertoire line, how many games went through it, your score (+won =drawn −lost) and how many reached the end of your preparation. Click to put the line on the board; "Open" opens it in the explorer.
+
+Next to every deviation and exit you see the share of points you score in those games (win 1, draw ½). "Sort → Where you lose most points" puts the positions that cost you most at the top, instead of the most frequent.
+
+**Filters.** Time control (bullet, blitz, rapid, classical, correspondence; none ticked = all), period (last 3, 6, 12 months, 2 years or all time) and "Rated only" apply to the numbers, the lists and the board. With several accounts, the Account boxes choose which ones count (none ticked = all). Filters stay as you left them. Games downloaded before the app recorded whether they were rated don't count with "Rated only": "complete them" downloads them again and fixes them.
 
 The board lets you browse what you played from each position, with results.
 
-The first download fetches your latest games (100, 300, 1000 or 3000). After that, Download only fetches new games. "older", next to the account, adds games from before the oldest one you have; once you have them all it shows "all". Downloads run in the background: you see how many games have arrived and can cancel, and the games already downloaded are kept.
+The first download fetches your latest games (100, 300, 1000 or 3000). After that, Download only fetches new games. "older", next to the account, adds games from before the oldest one you have; once you have them all it shows "all". Downloads run in the background: you see how many games have arrived and can cancel, and the games already downloaded are kept. "update" fetches the new games of one account, "Update all" those of every account. With "Update automatically when you open this section" (on by default) new games arrive by themselves, at most once every 15 minutes.
 
-**Opponent.** Enter the username of someone you're about to play and your colour. The app downloads their public games ("download again" only adds the new ones) and tells you what they play, where they leave your repertoire, and which of your lines matter against them. "Review these lines" starts one session with just those.
+**Opponent.** Enter the username of someone you're about to play and your colour. The app downloads their public games ("download again" only adds the new ones) and tells you what they play, where they leave your repertoire, and which of your lines matter against them. Next to each of their exits you see the share of points they score in those games. The same time control, period and "Rated only" filters apply here too. "Review these lines" starts one session with just those.
 
 **Build.** Create a repertoire without a course. On your turn you choose a move; on the opponent's turn the app shows their most played replies in the database and marks those still to cover. You set the threshold (for example, replies played in at least 5% of games). "Save this line" stores it and takes you back to the opponent's last branching point. Lines go into a course of yours, "My repertoire" by default, and you study them from Courses.
 
