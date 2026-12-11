@@ -6,6 +6,7 @@
 let exploreBoard = null, explorePath = [], exploreOrient = 'white', _exploreInit = false;
 let exploreGame = new Chess(), exploreForward = [], _exploreTopChild = null;
 let exploreCourse = '', explorePerspective = 'white';
+let exploreStart = null;   // FEN di partenza propria (finali, tattiche); null = posizione iniziale
 
 function dominantPerspective() {
     let rep = cachedLists.repertoire || [], w = 0, b = 0;
@@ -32,6 +33,7 @@ function explorePerspChanged() {
 }
 function exploreCourseChanged() { exploreCourse = $('#explore-course').val() || ''; exploreReloadAll(); }
 function exploreReloadAll() {
+    exploreStart = null;   // la posizione propria puo' non esserci nel nuovo filtro
     $('#transp-list').data('loaded', false);
     if ($('#transp-content').is(':visible')) loadTranspositions();
     exploreReset();
@@ -67,12 +69,14 @@ function openExplore() {
         if (localStorage.getItem('dbOpen') === '1') {   // il database resta aperto fra le sessioni
             $('#db-content').show(); $('#explore-compare').addClass('split');
         }
-        if (at) { explorePath = at.path.slice(); exploreForward = []; exploreLoad(); }
+        if (at) { exploreStart = null; explorePath = at.path.slice(); exploreForward = []; exploreLoad(); }
         else exploreReset();
     }, 20);
 }
 function exploreFlip() { exploreOrient = (exploreOrient === 'white') ? 'black' : 'white'; if (exploreBoard) exploreBoard.set({ orientation: exploreOrient }); }
-function exploreReset() { explorePath = []; exploreForward = []; exploreLoad(); }
+function exploreReset() { explorePath = []; exploreForward = []; exploreLoad(); }   // "Inizio": la partenza della linea, anche se propria
+function exploreFromStart(fen) { exploreStart = fen; exploreReset(); }
+function exploreClearStart() { exploreStart = null; exploreReset(); }
 function exploreBack() { if (explorePath.length) { exploreForward.push(explorePath.pop()); exploreLoad(); } }
 function exploreGo(uci) { explorePath.push(uci); exploreForward = []; exploreLoad(); }   // nuovo ramo: svuota il redo
 function exploreForwardStep() {
@@ -85,7 +89,7 @@ function exploreLoad() {
     let myReq = ++_treeReq;
     $.ajax({
         url: '/api/tree', type: 'POST', contentType: 'application/json',
-        data: JSON.stringify({ path: explorePath, course: exploreCourse || null, group: focusGroup || null, perspective: explorePerspective }),
+        data: JSON.stringify({ path: explorePath, start: exploreStart, course: exploreCourse || null, group: focusGroup || null, perspective: explorePerspective }),
         success: function(d) { if (myReq === _treeReq) renderExplore(d); }   // scarta risposte obsolete
     });
 }
@@ -102,15 +106,21 @@ function renderExplore(d) {
     _dbFen = d.fen; _dbChildren = d.children || []; _dbTurn = d.turn;
     if ($('#db-content').is(':visible')) dbLoad();
 
-    // breadcrumb (SAN ricostruiti dal path)
+    // breadcrumb (SAN ricostruiti dal path); da una posizione propria la numerazione parte dal suo FEN
+    exploreStart = d.start || null;
     let g = new Chess(), sans = [];
+    if (d.start) g.load(d.start);
+    let f0 = (d.start || 'w 1').split(' '), base = d.start ? ((parseInt(f0[5], 10) || 1) - 1) * 2 + (f0[1] === 'b' ? 1 : 0) : 0;
     for (let u of d.path) {
         let mv = playUci(g, u);
         if (mv) sans.push(mv.san);
     }
-    let bc = sans.length ? sans.map((s, i) => (i % 2 === 0 ? (Math.floor(i/2)+1) + '. ' : '') + s).join(' ') : tr("Posizione iniziale");
+    let bc = sans.map((s, i) => { let a = base + i, n = Math.floor(a / 2) + 1; return (a % 2 === 0 ? n + '. ' : (i === 0 ? n + '... ' : '')) + s; }).join(' ');
+    if (!bc) bc = d.start ? tr("Posizione di partenza propria") : tr("Posizione iniziale");
     $('#explore-breadcrumb').text(bc);
-    noteBind($('#explore-note'), { fen: d.fen, path: d.path.slice(), persp: explorePerspective, course: exploreCourse || '' }, d.note);
+    if (d.start) $('#explore-breadcrumb').append(' <button class="btn-delete exp-start-back" onclick="exploreClearStart()">' + tr("Torna alla posizione iniziale") + '</button>');
+    // le note da una posizione propria non hanno un percorso dalla posizione iniziale
+    noteBind($('#explore-note'), { fen: d.fen, path: d.start ? null : d.path.slice(), persp: explorePerspective, course: exploreCourse || '' }, d.note);
     $('#explore-meta').html(`${tr("Tratto")}: <b>${d.turn === 'w' ? tr("Bianco") : tr("Nero")}</b> · ${tr("raggiunta da")} <b>${d.reached_by}</b> ${d.reached_by === 1 ? tr("variante") : tr("varianti")}` + (d.transposition ? (' · <span class="exp-transp">' + tr("trasposizione") + '</span>') : '')
         + (d.is_hole ? ('<div class="hole-banner">⚠ ' + tr("Buco di copertura: tocca a te ma nessuna mossa preparata. Aggiungine una con l'editor.") + '</div>') : ''));
 
@@ -130,6 +140,14 @@ function renderExplore(d) {
         $('#explore-ends-list').html(d.ends.map(e => `<div class="exp-end" onclick="openExploreLine('${e.id}', ${ply})">${escHtml(e.title)} <span class="exp-end-course">· ${escHtml(dn(e.course || ''))}</span></div>`).join('')
             + (d.ends_count > d.ends.length ? `<div class="empty-msg">+${d.ends_count - d.ends.length} ${tr("altre")}…</div>` : ''));
     } else { $('#explore-ends-box').hide(); }
+
+    // linee che partono da un FEN proprio (finali, tattiche): dalla posizione iniziale non si raggiungono
+    let st = d.starts || [];
+    $('#explore-starts-box').toggle(st.length > 0);
+    if (st.length) {
+        $('#explore-starts-list').html(st.map(x => `<div class="exp-end" role="button" tabindex="0" data-fen="${escHtml(x.fen)}" onclick="exploreFromStart(this.dataset.fen)">${escHtml(x.title)} <span class="exp-end-course">· ${escHtml(dn(x.course || ''))} · ${x.count} ${x.count === 1 ? tr("variante") : tr("varianti")} · ${tr("tratto al")} ${x.turn === 'w' ? tr("Bianco") : tr("Nero")}</span></div>`).join('')
+            + (d.starts_count > st.length ? `<div class="empty-msg">+${d.starts_count - st.length} ${tr("altre")}…</div>` : ''));
+    }
 }
 
 function openExploreLine(id, ply) {
@@ -141,8 +159,17 @@ function openExploreLine(id, ply) {
 // Un solo editor, montato in Esplora e nella lettura; l'elenco sta nel Repertorio.
 const NOTE_LABELS = { chiave: tr("Posizione chiave"), analisi: tr("Manca analisi"), idea: tr("Idea") };
 let _noteAt = null, _noteBox = null, _noteDirty = false, _notes = [], _noteByKey = {}, _exploreAt = null;
-// Senza en passant: chess.js lo scrive dopo ogni spinta doppia, python-chess solo se la presa e' legale
-function noteKey(fen) { return fen.split(' ').slice(0, 3).join(' '); }
+// Chiave della nota = i primi 4 campi del FEN, come _note_key nel server. L'en passant resta solo se
+// la presa e' davvero possibile: chess.js lo scrive dopo ogni spinta doppia, python-chess solo se legale.
+function noteKey(fen) {
+    let f = (fen || '').split(' ');
+    if (f[3] && f[3] !== '-') {
+        let g = new Chess(), legal = false;
+        try { legal = g.load(fen) && g.moves({ verbose: true }).some(function(m) { return m.flags.indexOf('e') >= 0; }); } catch (e) {}
+        if (!legal) f[3] = '-';
+    }
+    return f.slice(0, 4).join(' ');
+}
 function noteEditorHtml() {
     return `<div class="note-tags"><span class="panel-title">${tr("Nota")}</span>`
         + ['chiave', 'analisi', 'idea'].map(t => `<button class="note-tag" data-tag="${t}" aria-pressed="false" onclick="noteToggleTag(this)">${NOTE_LABELS[t]}</button>`).join('')
@@ -185,7 +212,7 @@ function noteSave() {
 function loadNotes() {
     $.get('/api/notes', function(d) {
         _notes = d.notes; _noteByKey = {};
-        _notes.forEach(function(n) { _noteByKey[noteKey(n.fen)] = n; });
+        _notes.forEach(function(n) { _noteByKey[n.key || noteKey(n.fen)] = n; });   // chiave del server
         renderNotes();
         if (phase === 'READ' && currentVariation && $('#read-note').is(':visible') && !_noteDirty) noteBindRead();
     });

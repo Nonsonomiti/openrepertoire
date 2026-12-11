@@ -67,13 +67,46 @@
         {% endif %}
         <button class="icon-btn lang-btn" onclick="setLang(I18N_LANG === 'it' ? 'en' : 'it')" title="Language / Lingua" aria-label="Language / Lingua">{{ 'EN' if lang == 'it' else 'IT' }}</button>
         <div class="theme-menu">
-            <button class="icon-btn" id="theme-btn" onclick="toggleThemeMenu()" title="Tema" aria-label="Scegli il tema" aria-haspopup="menu" aria-expanded="false"><i class="ico i-theme"></i></button>
-            <div id="theme-list" class="theme-list" role="menu" aria-label="Tema" hidden>
+            <button class="icon-btn" id="theme-btn" onclick="toggleThemeMenu()" title="Tema e impostazioni" aria-label="Tema e impostazioni" aria-haspopup="dialog" aria-expanded="false"><i class="ico i-theme"></i></button>
+            <div id="theme-list" class="theme-list theme-panel" role="dialog" aria-label="Tema e impostazioni" hidden>
+                <div class="menu-sec mt-0" id="theme-sec">Tema</div>
+                <div class="theme-choices" role="menu" aria-labelledby="theme-sec">
                 <button role="menuitemradio" data-set-theme="light"><span class="tm-sw" data-theme="light" aria-hidden="true">Aa</span>Chiaro<i class="ico i-check"></i></button>
                 <button role="menuitemradio" data-set-theme="pergamena"><span class="tm-sw" data-theme="pergamena" aria-hidden="true">Aa</span>Pergamena<i class="ico i-check"></i></button>
                 <button role="menuitemradio" data-set-theme="grafite"><span class="tm-sw" data-theme="grafite" aria-hidden="true">Aa</span>Grafite<i class="ico i-check"></i></button>
                 <button role="menuitemradio" data-set-theme="bosco"><span class="tm-sw" data-theme="bosco" aria-hidden="true">Aa</span>Bosco<i class="ico i-check"></i></button>
                 <button role="menuitemradio" data-set-theme="dark"><span class="tm-sw" data-theme="dark" aria-hidden="true">Aa</span>Scuro<i class="ico i-check"></i></button>
+                </div>
+                <!-- impostazioni grafiche e di ripasso: stanno qui, dove si cercano (prima erano in fondo al Repertorio) -->
+                <div class="menu-settings" role="group" aria-label="Impostazioni">
+                    <div class="menu-sec">Scacchiera</div>
+                    <label class="edit-lab mt-0" for="board-theme-select">Colori</label>
+                    <select id="board-theme-select" class="import-select" onchange="changeBoardTheme()">
+                        <option value="classic">Classico</option>
+                        <option value="wood">Legno</option>
+                        <option value="green">Verde torneo</option>
+                        <option value="slate">Ardesia</option>
+                        <option value="blue">Blu</option>
+                        <option value="dark">Grigio</option>
+                    </select>
+                    <label class="edit-lab" for="piece-set-select">Pezzi</label>
+                    <select id="piece-set-select" class="import-select" onchange="changePieceSet()">
+                        <option value="cburnett">Cburnett</option>
+                        <option value="staunty">Staunty</option>
+                        <option value="merida">Merida</option>
+                        <option value="wikipedia">Wikipedia</option>
+                    </select>
+                    <label class="edit-lab" for="board-size-slider">Dimensione</label>
+                    <input class="w-full" type="range" id="board-size-slider" min="320" max="1400" step="20" value="600" oninput="changeBoardSize()">
+                    <label class="edit-lab" for="anim-speed-slider">Velocità animazione · <span id="anim-speed-val">200 ms</span></label>
+                    <input class="w-full" type="range" id="anim-speed-slider" min="0" max="800" step="20" value="200" oninput="$('#anim-speed-val').text(animSpeedLabel(this.value))" onchange="changeAnimSpeed()">
+                    <label class="exp-sel-lab mt-8"><input type="checkbox" id="sound-toggle" onchange="toggleSound(this.checked)"><span>Suoni delle mosse</span></label>
+                    <div class="menu-sec">Ripasso</div>
+                    <label class="exp-sel-lab"><input type="checkbox" id="skip-toggle" onchange="toggleSkipKnown(this.checked)"><span>Salta l'inizio già giocato bene oggi <span class="lab-note">(le linee che condividono le prime mosse partono da dove cambiano)</span></span></label>
+                    <label class="edit-lab" for="new-per-day">Linee nuove al giorno</label>
+                    <input type="number" id="new-per-day" class="import-select" min="0" max="999" step="1" value="20" onchange="changeNewPerDay()" aria-describedby="new-per-day-hint">
+                    <p class="panel-hint" id="new-per-day-hint">Impara si ferma dopo queste linee nuove al giorno; 0 = nessun limite.</p>
+                </div>
             </div>
         </div>
     </header>
@@ -160,13 +193,15 @@
                         </div>
                     </div>
                     <div class="panel-box">
-                        <div class="panel-title" role="button" tabindex="0" onclick="$('#import-content').slideToggle(200); studyInit()">Importa corso (PGN) <span>▼</span></div>
+                        <div class="panel-title" role="button" tabindex="0" onclick="$('#import-content').slideToggle(200); populateImportCourses(); studyInit()">Importa corso (PGN) <span>▼</span></div>
                         <div class="panel-collapse" id="import-content" style="display:none;">
                             <select id="pgn-perspective" class="import-select">
                                 <option value="white">Bianco</option>
                                 <option value="black">Nero</option>
                                 <option value="auto">Automatico (colore dallo studio Lichess o dal FEN)</option>
                             </select>
+                            <select id="pgn-course" class="import-select mt-6" aria-label="Corso di destinazione" aria-describedby="pgn-course-hint"><option value="">Corso nuovo (nome del file)</option></select>
+                            <p class="panel-hint" id="pgn-course-hint">Con un corso esistente lo aggiorni a una versione nuova: vedi prima le differenze, le linee uguali tengono i ripassi e quelle tolte vanno nel cestino.</p>
                             <input class="file-input" type="file" id="pgn-file" accept=".pgn">
                             <label class="exp-sel-lab mt-10"><input type="checkbox" id="pgn-tree"><span>Ogni ramo è una linea da studiare <span class="lab-note">(studi Lichess e repertori tuoi: una linea per ogni diramazione; nei corsi i rami sono idee dell'autore e restano nel commento)</span></span></label>
                             <button class="btn" onclick="importPGNFile()">Carica file</button>
@@ -223,36 +258,6 @@
                             <select id="search-course" class="import-select mt-6"><option value="">Tutti i corsi</option></select>
                             <button class="btn" onclick="searchPosition()">Cerca</button>
                             <div class="mt-8" id="search-results"></div>
-                        </div>
-                    </div>
-                    <div class="panel-box">
-                        <div class="panel-title" role="button" tabindex="0" onclick="$('#theme-content').slideToggle(200)">Personalizza grafica <span>▼</span></div>
-                        <div class="panel-collapse" id="theme-content" style="display:none;">
-                            <label class="edit-lab mt-0">Scacchiera</label>
-                            <select id="board-theme-select" class="import-select" onchange="changeBoardTheme()">
-                                <option value="classic">Classico</option>
-                                <option value="wood">Legno</option>
-                                <option value="green">Verde torneo</option>
-                                <option value="slate">Ardesia</option>
-                                <option value="blue">Blu</option>
-                                <option value="dark">Grigio</option>
-                            </select>
-                            <label class="edit-lab">Pezzi</label>
-                            <select id="piece-set-select" class="import-select" onchange="changePieceSet()">
-                                <option value="cburnett">Cburnett</option>
-                                <option value="staunty">Staunty</option>
-                                <option value="merida">Merida</option>
-                                <option value="wikipedia">Wikipedia</option>
-                            </select>
-                            <label class="edit-lab">Dimensione scacchiera</label>
-                            <input class="w-full" type="range" id="board-size-slider" min="320" max="1400" step="20" value="600" oninput="changeBoardSize()">
-                            <label class="edit-lab">Velocità animazione · <span id="anim-speed-val">200 ms</span></label>
-                            <input class="w-full" type="range" id="anim-speed-slider" min="0" max="800" step="20" value="200" oninput="$('#anim-speed-val').text(animSpeedLabel(this.value))" onchange="changeAnimSpeed()">
-                            <label class="exp-sel-lab mt-14"><input type="checkbox" id="sound-toggle" onchange="toggleSound(this.checked)"><span>Suoni delle mosse</span></label>
-                            <label class="exp-sel-lab"><input type="checkbox" id="skip-toggle" onchange="toggleSkipKnown(this.checked)"><span>Nel ripasso salta l'inizio già giocato bene oggi <span class="lab-note">(le linee che condividono le prime mosse partono da dove cambiano)</span></span></label>
-                            <label class="edit-lab" for="new-per-day">Linee nuove al giorno</label>
-                            <input type="number" id="new-per-day" class="import-select" min="0" max="999" step="1" value="20" onchange="changeNewPerDay()" aria-describedby="new-per-day-hint">
-                            <p class="panel-hint" id="new-per-day-hint">Impara si ferma dopo queste linee nuove al giorno; 0 = nessun limite.</p>
                         </div>
                     </div>
                 </div>
@@ -330,6 +335,11 @@
                         <div class="panel-collapse" id="lx-content" style="display:none;">
                             <div id="lx-list"></div>
                         </div>
+                    </div>
+                    <div class="panel-box" id="explore-starts-box" style="display:none;">
+                        <div class="panel-title">Linee da una posizione propria</div>
+                        <p class="panel-hint mt-0">Finali e tattiche partono da un FEN: dalla posizione iniziale non si raggiungono.</p>
+                        <div id="explore-starts-list"></div>
                     </div>
                     <div class="panel-box" id="explore-ends-box" style="display:none;">
                         <div class="panel-title">Linee che finiscono qui</div>

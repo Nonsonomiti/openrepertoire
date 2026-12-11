@@ -125,3 +125,35 @@ def test_ogni_vista_si_apre_senza_errori(page, nav):
     page.evaluate('n => navTo(n)', nav)
     page.wait_for_timeout(300)
     assert page.errors == []
+
+
+def test_impostazioni_nel_menu_del_tema(page):
+    """B4: scacchiera, pezzi e suoni stanno nel menu del tema; cambiarli non lo chiude, Esc si'."""
+    page.wait_for_function('typeof navTo === "function"')
+    page.locator('#theme-btn').click()
+    assert page.locator('#theme-list').is_visible()
+    page.locator('#piece-set-select').select_option('merida')
+    assert page.evaluate("localStorage.getItem('pieceSet')") == 'merida'
+    page.locator('#sound-toggle').click()
+    assert page.locator('#theme-list').is_visible()        # il menu resta aperto mentre si regola
+    page.locator('#sound-toggle').press('Escape')
+    assert not page.locator('#theme-list').is_visible()
+    assert page.errors == []
+
+
+def test_esplora_linee_da_fen(page, server):
+    """B5: le linee con FEN di partenza compaiono in Esplora in un elenco a parte e si esplorano."""
+    pgn = '[Event "Finale"]\n[SetUp "1"]\n[FEN "8/8/8/4k3/8/8/4P3/4K3 w - - 0 1"]\n\n1. Kd2 Kd5 2. Kd3 *\n'
+    r = page.request.post(server + '/api/import', data={'pgn': pgn, 'course': 'Finali', 'perspective': 'white'})
+    assert r.json()['imported'] == 1
+    page.reload()
+    page.wait_for_function('typeof navTo === "function" && cachedLists.repertoire.length === 1')
+    page.evaluate("navTo('esplora')")
+    page.locator('#explore-starts-list .exp-end').click()
+    page.wait_for_function("exploreStart !== null && document.querySelector('#explore-moves .exp-san')")
+    assert page.locator('#explore-moves .exp-san').first.inner_text() == 'Kd2'
+    page.locator('#explore-moves .exp-move').first.click()
+    page.wait_for_function("document.querySelector('#explore-breadcrumb').textContent.indexOf('1. Kd2') >= 0")
+    page.locator('.exp-start-back').click()
+    page.wait_for_function("exploreStart === null")
+    assert page.errors == []

@@ -171,6 +171,17 @@ code { font-family: var(--font-mono); font-size: .92em; }
 .theme-list button[aria-checked="true"] { color: var(--text-bright); font-weight: 500; }
 .theme-list .i-check { margin-left: auto; color: var(--accent); }
 .theme-list button:not([aria-checked="true"]) .i-check { visibility: hidden; }
+/* menu tema + impostazioni (scacchiera, pezzi, suoni, ripasso): pannello piu' largo, scorre se la finestra e' bassa */
+.theme-panel { width: 300px; max-width: calc(100vw - 24px); max-height: calc(100vh - 80px); overflow-y: auto; padding: 6px; }
+.theme-choices { display: flex; flex-direction: column; gap: 1px; }
+.menu-sec { margin: 12px 8px 4px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-faint); }
+.menu-settings { padding: 0 8px 6px; margin-top: 6px; border-top: 1px solid var(--border-color); }
+.menu-settings .edit-lab { margin: 10px 0 4px; }
+.menu-settings .menu-sec { margin-left: 0; }
+.menu-settings .exp-sel-lab { font-size: var(--fs-sm); }
+.exp-start-back { margin-left: 8px; }
+.hard-row[role="button"] { cursor: pointer; }
+.hard-row[role="button"]:hover span:first-child { color: var(--text-bright); }
 .lang-btn { font-size: 11px; font-weight: 600; letter-spacing: .04em; }
 .tm-sw { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 20px; font-size: 11px; font-weight: 600; color: var(--text-bright); background: var(--bg-main); border: 1px solid var(--border-strong); border-radius: 5px; }
 
