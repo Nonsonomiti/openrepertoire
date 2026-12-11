@@ -61,6 +61,7 @@ app = Flask(__name__,
 DATA_FILE = os.path.join(DATA_DIR, "repertoire.json")
 # Area "Personale" (partite, avversari, finali) in un file a parte: i corsi restano in repertoire.json
 PERSONAL_FILE = os.path.join(DATA_DIR, "personal.json")
+GAMES_FILE = os.path.join(DATA_DIR, "games.json")         # partite scaricate e avversari
 SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")   # piccolo: letto a ogni richiesta (accesso dal telefono)
 app.config['MAX_CONTENT_LENGTH'] = 8 * 1024 * 1024   # tetto upload PGN: 8 MB
 app.config['TEMPLATES_AUTO_RELOAD'] = True   # ricarica index.html senza riavvio del server
@@ -151,12 +152,46 @@ def save_data(data, path=None):
 
 def load_personal():
     p = load_data(PERSONAL_FILE)
-    for k in ('games', 'accounts', 'opponents', 'endgames', 'notes'):
+    for k in ('endgames', 'notes'):
         p.setdefault(k, {})
     return p
 
+GAME_KEYS = ('games', 'accounts', 'opponents')   # stanno in games.json (fino alla 1.1.5 in personal.json)
+
 def save_personal(p):
+    if os.path.exists(GAMES_FILE):   # una richiesta partita prima della migrazione non le rimette qui
+        p = {k: v for k, v in p.items() if k not in GAME_KEYS}
     save_data(p, PERSONAL_FILE)
+
+# ===== Partite scaricate e avversari: games.json =====
+# Sono la parte grossa (migliaia di partite): in un file loro, personal.json resta piccolo e una nota o un
+# finale non riscrivono tutte le partite. Le scrivono anche i download in background: sempre sotto _games_lock.
+_games_lock = threading.RLock()
+
+def load_games():
+    with _games_lock:
+        if not os.path.exists(GAMES_FILE) and not os.path.exists(GAMES_FILE + '.bak'):
+            p = load_data(PERSONAL_FILE)
+            moved = {k: p[k] for k in GAME_KEYS if p.get(k)}
+            if moved:   # migrazione: personal.json.bak resta la copia completa di prima
+                save_data(moved, GAMES_FILE)
+                save_data({k: v for k, v in p.items() if k not in GAME_KEYS}, PERSONAL_FILE)
+        g = load_data(GAMES_FILE)
+    for k in GAME_KEYS:
+        g.setdefault(k, {})
+    return g
+
+def save_games(g):
+    with _games_lock:
+        save_data(g, GAMES_FILE)
+
+def _file_sig(path):
+    """Firma di un file per le cache (percorso, mtime, dimensione): cambia a ogni salvataggio."""
+    try:
+        st = os.stat(path)
+        return (path, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (path, None, None)
 
 # ===== Gruppi di corsi: percorsi annidati "Attivi/Siciliana", in personal.json =====
 # Un gruppo e' una RACCOLTA da studiare a parte: corsi interi e singoli capitoli, anche di corsi
@@ -1633,7 +1668,7 @@ def _lichess_record(g, user):
             'opp': (opp.get('user') or {}).get('name') or ('Stockfish %s' % opp['aiLevel'] if opp.get('aiLevel') else '?'),
             'rating': (players.get(color) or {}).get('rating'), 'opp_rating': opp.get('rating'),
             'result': 'draw' if not winner else ('win' if winner == color else 'loss'),
-            'speed': g.get('speed') or '', 'ts': g.get('createdAt') or 0,
+            'speed': g.get('speed') or '', 'rated': bool(g.get('rated')), 'ts': g.get('createdAt') or 0,
             'opening': (g.get('opening') or {}).get('name') or '',
             'uci': ' '.join(ucis), 'san': ' '.join(sans)}
 
@@ -1673,7 +1708,7 @@ def _chesscom_record(g, user):
             'url': g.get('url') or '', 'user': me, 'color': color,
             'opp': opp.get('username') or '?', 'rating': mine.get('rating'), 'opp_rating': opp.get('rating'),
             'result': 'win' if res == 'win' else ('draw' if res in CC_DRAWS else 'loss'),
-            'speed': g.get('time_class') or '', 'ts': (g.get('end_time') or 0) * 1000,
+            'speed': g.get('time_class') or '', 'rated': bool(g.get('rated')), 'ts': (g.get('end_time') or 0) * 1000,
             'opening': eco, 'uci': ' '.join(ucis), 'san': ' '.join(sans)}
 
 def _opening_family(name):
@@ -1683,12 +1718,25 @@ def _opening_family(name):
     m = re.match(r'(.*?\b(?:Defense|Defence|Opening|Game|Attack|Gambit|System))\b', name)
     return (m.group(1) if m else name).strip()
 
-def fetch_lichess_games(user, max_games, since=None):
+class Cancelled(Exception):
+    pass
+
+def _tick(job, n):
+    """Avanzamento di un download in background (job puo' essere None); Cancelled se l'utente annulla."""
+    if job is not None:
+        job['count'] = n
+        if job.get('cancel'):
+            raise Cancelled()
+
+def fetch_lichess_games(user, max_games, since=None, until=None, job=None):
     """Partite di un utente Lichess, dalla piu' recente. Sono pubbliche: il token, se c'e', alza solo il
-       limite di velocita'. Ritorna (record, errore)."""
+       limite di velocita'. since/until (ms, esclusi) = solo le piu' nuove / solo le piu' vecchie.
+       Ritorna (record, errore)."""
     params = {'max': max_games, 'moves': 'true', 'opening': 'true', 'clocks': 'false', 'evals': 'false'}
     if since:
         params['since'] = int(since) + 1
+    if until:
+        params['until'] = int(until) - 1
     url = 'https://lichess.org/api/games/user/%s?%s' % (urllib.parse.quote(user), urllib.parse.urlencode(params))
     tok = lichess_token()
     # Poi senza token: un token scaduto (401) o il limite di Lichess ("una richiesta alla volta",
@@ -1707,7 +1755,10 @@ def fetch_lichess_games(user, max_games, since=None):
                     rec = _lichess_record(json.loads(raw), user) if raw else None
                     if rec:
                         out.append(rec)
+                        _tick(job, len(out))
             return out, None
+        except Cancelled:
+            return out, 'cancelled'
         except urllib.error.HTTPError as e:
             err = _net_error(e)
             if e.code not in (401, 429) or i == len(attempts) - 1:
@@ -1718,8 +1769,21 @@ def fetch_lichess_games(user, max_games, since=None):
             return out, _net_error(e)
     return [], err
 
-def fetch_chesscom_games(user, max_games, since=None):
-    """Partite Chess.com dagli archivi mensili pubblici, dal mese piu' recente."""
+def _archive_month(url):   # ".../games/2026/09" -> (2026, 9)
+    try:
+        y, m = url.rstrip('/').split('/')[-2:]
+        return int(y), int(m)
+    except ValueError:
+        return None
+
+def _ts_month(ts):
+    d = datetime.fromtimestamp(ts / 1000)
+    return d.year, d.month
+
+def fetch_chesscom_games(user, max_games, since=None, until=None, job=None):
+    """Partite Chess.com dagli archivi mensili pubblici, dal mese piu' recente. Con since si leggono solo
+       i mesi da quello di since in poi, con until solo da quello di until all'indietro: i mesi gia'
+       scaricati non si riscaricano."""
     base = 'https://api.chess.com/pub/player/%s/games/' % urllib.parse.quote(user.lower())
     try:
         with http_get(base + 'archives', timeout=20) as r:
@@ -1727,20 +1791,32 @@ def fetch_chesscom_games(user, max_games, since=None):
     except Exception as e:
         return [], _net_error(e)
     out = []
-    for aurl in reversed(archives):
-        try:
-            with http_get(aurl, timeout=30) as r:
-                month = json.load(r).get('games') or []
-        except Exception as e:
-            return out, _net_error(e)
-        for g in reversed(month):
-            if since and (g.get('end_time') or 0) * 1000 <= since:
-                return out, None
-            rec = _chesscom_record(g, user)
-            if rec:
-                out.append(rec)
-                if len(out) >= max_games:
+    try:
+        for aurl in reversed(archives):
+            ym = _archive_month(aurl)
+            if ym and until and ym > _ts_month(until):
+                continue
+            if ym and since and ym < _ts_month(since):
+                break
+            try:
+                with http_get(aurl, timeout=30) as r:
+                    month = json.load(r).get('games') or []
+            except Exception as e:
+                return out, _net_error(e)
+            for g in reversed(month):
+                ts = (g.get('end_time') or 0) * 1000
+                if until and ts >= until:
+                    continue
+                if since and ts <= since:
                     return out, None
+                rec = _chesscom_record(g, user)
+                if rec:
+                    out.append(rec)
+                    _tick(job, len(out))
+                    if len(out) >= max_games:
+                        return out, None
+    except Cancelled:
+        return out, 'cancelled'
     return out, None
 
 FETCHERS = {'lichess': fetch_lichess_games, 'chesscom': fetch_chesscom_games}
