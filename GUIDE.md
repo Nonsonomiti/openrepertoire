@@ -162,6 +162,16 @@ Next to every deviation and exit you see the share of points you score in those 
 
 The board lets you browse what you played from each position, with results.
 
+**From your games to your repertoire.** What you actually play becomes repertoire with one click, always and only when you decide:
+
+- In the tree, on your turn, your moves outside the repertoire have a **+**: it adds the line (from the starting position up to that move) to the course named in "With + the line goes into the course", the same one as Build ("My repertoire" by default). If it extends a line of that course it replaces it instead of leaving a duplicate; if it's already there, you're told.
+- **Where the opponent left the repertoire** shows how you replied, with your score; "Add" saves the reply you play most often, "Prepare" opens the editor as before.
+- **Your deviations that work**: moves outside the repertoire played at least 3 times where you score at least 50% and 10 percentage points more than the prepared move from the same position (60% if you never played the prepared move). It's only a suggestion: "Add" puts it in the repertoire.
+- **The first mistake after theory** (Lichess only): in games analysed by the computer on Lichess, your first mistake or blunder in the first 8 moves after the end of your preparation, with the best move and the evaluation before and after. "Add" puts the best move in the repertoire. Only games you had analysed on Lichess count (Chess.com doesn't provide the analysis). If you have them analysed after downloading them, "complete the analyses" fetches them.
+- **Engine evaluation**: on your turn, the tree's moves show Stockfish's evaluation from the Lichess cloud (the top 5 moves, when the position is in the cloud). Turn it off with the box under the tree.
+
+Added lines carry no comments: just the moves.
+
 The first download fetches your latest games (100, 300, 1000 or 3000). After that, Download only fetches new games. "older", next to the account, adds games from before the oldest one you have; once you have them all it shows "all". Downloads run in the background: you see how many games have arrived and can cancel, and the games already downloaded are kept. "update" fetches the new games of one account, "Update all" those of every account. With "Update automatically when you open this section" (on by default) new games arrive by themselves, at most once every 15 minutes.
 
 **Opponent.** Enter the username of someone you're about to play and your colour. The app downloads their public games ("download again" only adds the new ones) and tells you what they play, where they leave your repertoire, and which of your lines matter against them. Next to each of their exits you see the share of points they score in those games. The same time control, period and "Rated only" filters apply here too. "Review these lines" starts one session with just those.

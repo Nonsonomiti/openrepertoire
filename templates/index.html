@@ -448,6 +448,12 @@
                         <div class="panel-box">
                             <div class="panel-title">Da questa posizione, nelle tue partite</div>
                             <div id="games-moves"></div>
+                            <div id="games-eval" class="lx-meta"></div>
+                            <div class="px-add-row">
+                                <label class="exp-sel-lab"><input type="checkbox" id="games-engine" onchange="gmEngineChanged(this.checked)"><span>Valutazione del motore quando tocca a te <span style="opacity:.7;">(cloud Lichess)</span></span></label>
+                                <div class="exp-ctrl px-grow"><label class="exp-ctrl-lab" for="games-course">Con + la linea va nel corso</label>
+                                    <input id="games-course" class="import-select" placeholder="Il mio repertorio" maxlength="120" list="dl-build-courses" autocomplete="off" onchange="gmCourse()"></div>
+                            </div>
                         </div>
                         <div class="panel-box">
                             <div class="panel-title">Dove hai deviato tu <span class="px-badge" id="games-devs-n"></span></div>
@@ -456,6 +462,16 @@
                         <div class="panel-box">
                             <div class="panel-title">Dove l'avversario è uscito dal repertorio <span class="px-badge" id="games-exits-n"></span></div>
                             <div id="games-exits" class="px-list"></div>
+                        </div>
+                        <div class="panel-box">
+                            <div class="panel-title">Le tue deviazioni che funzionano <span class="px-badge" id="games-good-n"></span></div>
+                            <p class="panel-hint" style="margin-top:0;">Mosse fuori repertorio che giochi spesso e con cui fai più punti della mossa preparata. Il repertorio non cambia finché non premi Aggiungi.</p>
+                            <div id="games-good" class="px-list"></div>
+                        </div>
+                        <div class="panel-box">
+                            <div class="panel-title">Il primo errore dopo la teoria <span class="px-badge" id="games-mist-n"></span></div>
+                            <p class="panel-hint" style="margin-top:0;" id="games-mist-note"></p>
+                            <div id="games-mist" class="px-list"></div>
                         </div>
                         <div class="panel-box">
                             <div class="panel-title">Le tue linee nelle partite <span class="px-badge" id="games-lines-n"></span></div>

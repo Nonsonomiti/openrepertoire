@@ -624,6 +624,13 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 .px-item-sub a { color: var(--text-dim); }
 .px-act { position: absolute; top: 8px; right: 6px; gap: 4px; padding: 0 8px; font-size: var(--fs-xs); font-weight: 500; color: var(--text-dim); border: 1px solid var(--border-color); }
 .px-act .ico { width: 12px; height: 12px; }
+.px-act2 { top: 40px; }
+.px-add { flex: 0 0 auto; min-width: 26px; height: 22px; padding: 0 4px; border: 1px solid var(--border-color); }
+.px-add .ico { width: 12px; height: 12px; }
+.px-add-sp { flex: 0 0 26px; }
+.px-ev { flex: 0 0 auto; min-width: 46px; padding: 1px 4px; font-size: 11px; }
+.px-add-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 14px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-color); }
+.px-add-row .exp-sel-lab { flex: 1 1 220px; margin-bottom: 6px; }
 .px-bad { color: var(--accent-red); }
 .px-rep-line { margin-bottom: 8px; font-size: var(--fs-sm); color: var(--text-dim); }
 .px-move { padding: 1px 4px; font-weight: 600; color: var(--accent); border-radius: 4px; cursor: pointer; }

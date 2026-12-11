@@ -134,17 +134,23 @@ function pxNav(id, onChange) {
 
 // Righe "da questa posizione" (partite tue o dell'avversario) confrontate col repertorio:
 // ✓ nel repertorio · ✗ tua mossa fuori repertorio · ⚠ risposta dell'avversario non coperta
-function pxTreeRows(t, who, markMine) {
-    let rep = {}, hasRep = (t.rep || []).length > 0;
+// opts.add: sulle tue mosse fuori repertorio un + che le aggiunge (Partite); opts.evals: {uci: [testo, classe]}
+function pxTreeRows(t, who, markMine, opts) {
+    opts = opts || {};
+    let rep = {}, hasRep = (t.rep || []).length > 0, evals = opts.evals || {}, add = opts.add && t.mine;
     (t.rep || []).forEach(function(r) { rep[r.uci] = true; });
     let tot = t.moves.reduce(function(a, m) { return a + m.games; }, 0) || 1;
     let rows = t.moves.map(function(m) {
         let mark = !hasRep ? '' : (rep[m.uci] ? ('<span class="db-ok" title="' + tr("Nel repertorio") + '">✓</span>')
                  : (!t.mine ? ('<span class="db-gap" title="' + tr("Nessuna risposta preparata") + '">⚠</span>')
                  : (markMine ? ('<span class="px-bad" title="' + tr("Fuori repertorio") + '">✗</span>') : '')));
+        let ev = evals[m.uci] ? '<span class="lx-ev px-ev ' + evals[m.uci][1] + '">' + evals[m.uci][0] + '</span>' : '';
+        let plus = !add ? '' : (rep[m.uci] ? '<span class="px-add-sp"></span>'
+            : ('<button class="btn-delete px-add" onclick="event.stopPropagation(); gmAddMove(\'' + m.uci + '\')" title="' +
+               tr("Aggiungi questa mossa al repertorio") + '" aria-label="' + tr("Aggiungi al repertorio") + '"><i class="ico i-plus"></i></button>'));
         return '<div class="exp-move" onclick="' + who + '.nav.go(\'' + m.uci + '\')" onmouseenter="' + who + '.nav.hover(\'' + m.uci +
-            '\')" onmouseleave="' + who + '.nav.hover()"><span class="exp-san">' + escHtml(m.san) + ' ' + mark + '</span>' + pxBar(m) +
-            '<span class="exp-count">' + m.games + ' · ' + Math.round(100 * m.games / tot) + '%</span></div>';
+            '\')" onmouseleave="' + who + '.nav.hover()"><span class="exp-san">' + escHtml(m.san) + ' ' + mark + '</span>' + ev + pxBar(m) +
+            '<span class="exp-count">' + m.games + ' · ' + Math.round(100 * m.games / tot) + '%</span>' + plus + '</div>';
     }).join('');
     let repLine = (t.mine && hasRep) ? ('<div class="px-rep-line">' + tr("Il tuo repertorio qui") + ': ') + t.rep.map(function(r) {
         return '<span class="px-move" role="button" tabindex="0" onclick="' + who + '.nav.go(\'' + r.uci + '\')">' + escHtml(r.san) + '</span>';
@@ -158,9 +164,18 @@ function pxExitRows(exits, who, color, back) {
             '<div class="px-item-main"><b class="db-gap">' + escHtml(x.move) + ('</b> · ' + tr("nessuna risposta preparata") + '</div>') +
             pxAfter(x.path.slice(0, -1)) +
             '<div class="px-item-sub">' + x.count + (x.count === 1 ? (' ' + tr("partita")) : (' ' + tr("partite"))) + pxScore(x, who === 'gm') + (g ? (' · ' + tr("ultima") + ' ') + pxGameRef(g) : '') + '</div>' +
+            pxReplies(x) +
             '<button class="btn-delete px-act" onclick="event.stopPropagation(); pxPrepare(' + who + '.report.exits[' + i + '], \'' + color + '\', \'' + back +
-            ('\')" title="' + tr("Prepara la risposta nell'editor") + '"><i class="ico i-plus"></i> ' + tr("Prepara") + '</button></div>');
+            ('\')" title="' + tr("Prepara la risposta nell'editor") + '"><i class="ico i-edit"></i> ' + tr("Prepara") + '</button>') +
+            ((x.replies || []).length ? '<button class="btn-delete px-act px-act2" onclick="event.stopPropagation(); gmAddReply(' + i + ')" title="' +
+                tr("Aggiungi al repertorio la risposta che giochi più spesso") + '"><i class="ico i-plus"></i> ' + tr("Aggiungi") + '</button>' : '') + '</div>';
     }).join('');
+}
+function pxReplies(x) {   // Partite: come hai risposto tu all'uscita, coi punti
+    let r = x.replies || [];
+    return r.length ? '<div class="px-item-sub">' + tr("Le tue risposte") + ': ' + r.map(function(p) {
+        return '<b>' + escHtml(p.move) + '</b>' + (p.count > 1 ? ' ×' + p.count : '') + (p.score !== null && p.score !== undefined ? ' ' + p.score + '%' : '');
+    }).join(' · ') + '</div>' : '';
 }
 function pxAfter(path) {   // il contesto di una voce: le mosse che portano alla posizione
     return path.length ? ('<div class="px-item-sub px-after">' + tr("dopo") + ' ') + escHtml(pxSans(path)) + '</div>' : '';
@@ -212,8 +227,14 @@ function openGames() {
         if (!gm.nav) {
             gm.nav = pxNav('games-board', gmLoadTree);
             $('#acc-auto').prop('checked', lsGet('gamesAuto') !== '0');
+            $('#games-engine').prop('checked', lsGet('gamesEngine') !== '0');
             if (lsGet('gamesSort')) $('#games-sort').val(lsGet('gamesSort'));
         }
+        // corso delle linee aggiunte con +: lo stesso di Costruisci
+        let courses = {};
+        Object.keys(globalVariantsMap).forEach(function(k) { courses[globalVariantsMap[k].course || 'Varie'] = 1; });
+        $('#dl-build-courses').html(Object.keys(courses).sort().map(function(c) { return '<option value="' + escHtml(c) + '">'; }).join(''));
+        $('#games-course').val(lsGet('buildCourse') || tr("Il mio repertorio"));
         gmLoadState(true);
     }, 20);
 }
@@ -313,6 +334,13 @@ function gmDownload(jobs, mode, opts) {
         let done = function(r) {
             if (r.success) added += r.added || 0;
             if (!r.success) errs.push(name + ': ' + pxErr(r.error));
+            if (mode === 'analysed' && r.success) {   // non aggiunge partite: dice quante analisi ha completato
+                msgs.push(name + ': ' + r.count + ' ' + (r.count === 1 ? tr("partita analizzata") : tr("partite analizzate")) + ' · ' +
+                          (r.updated ? r.updated + ' ' + (r.updated === 1 ? tr("analisi aggiunta") : tr("analisi aggiunte")) : tr("nessuna analisi nuova")) +
+                          (r.error ? (' · ' + tr("interrotto") + ': ') + pxErr(r.error) : ''));
+                next();
+                return;
+            }
             msgs.push(name + ': ' + (r.success
                 ? (r.added ? r.added + (r.added === 1 ? (' ' + tr("partita nuova")) : (' ' + tr("partite nuove"))) : tr("nessuna partita nuova")) + ' · ' + r.count + (' ' + tr("in tutto")) +
                   (r.error ? (' · ' + tr("interrotto") + ': ') + pxErr(r.error) : '')
@@ -329,6 +357,12 @@ function gmDownload(jobs, mode, opts) {
 function gmFixRated() {
     let n = (gm.accounts || []).reduce(function(a, x) { return Math.max(a, x.count); }, 0);
     gmDownload((gm.accounts || []).map(function(a) { return [a.site, a.name]; }), 'full', { max: Math.min(3000, n || 300) });
+}
+// partite analizzate su Lichess dopo il download: si riprendono le analisi (solo le partite analizzate)
+function gmFixAnalysis() {
+    let acc = (gm.accounts || []).filter(function(a) { return a.site === 'lichess'; });
+    $('#acc-content').show();
+    gmDownload(acc.map(function(a) { return [a.site, a.name]; }), 'analysed', { max: 3000 });
 }
 function gmRemove(key) {
     uiConfirm(tr("Togliere l'account e le sue partite scaricate?"), { danger: true, okText: tr("Togli") }).then(function(ok) {
@@ -367,6 +401,8 @@ function gmLoadReport() {
         $('#games-exits-n').text(r.exits.length || '');
         $('#games-exits').html(r.exits.length ? pxExitRows(r.exits, 'gm', gm.color, 'partite')
             : ('<div class="empty-msg">' + tr("Nessuna: gli avversari sono sempre rimasti nella tua preparazione.") + '</div>'));
+        gmRenderGood(r.good_devs || []);
+        gmRenderMistakes(r.mistakes || [], t);
         let lines = r.lines || [];
         $('#games-lines-n').text(lines.length || '');
         $('#games-lines').html(lines.length ? lines.map(function(l, i) {
@@ -378,6 +414,123 @@ function gmLoadReport() {
                 tr("Apri la linea nell'esploratore") + '"><i class="ico i-book"></i> ' + tr("Apri") + '</button></div>';
         }).join('') : ('<div class="empty-msg">' + tr("Nessuna partita entra nel repertorio con questi filtri.") + '</div>'));
     });
+}
+function gmRenderGood(list) {
+    $('#games-good-n').text(list.length || '');
+    $('#games-good').html(list.length ? list.map(function(x, i) {
+        let g = x.games[0];
+        return '<div class="px-item" role="button" tabindex="0" onclick="gm.nav.goPath(gm.report.good_devs[' + i + '].path)">' +
+            '<div class="px-item-main"><b>' + escHtml(x.move) + '</b> ' + tr("invece di") + ' ' +
+            x.expected.map(function(e) { return '<b class="db-ok">' + escHtml(e) + '</b>'; }).join(' ' + tr("o") + ' ') + '</div>' + pxAfter(x.path) +
+            '<div class="px-item-sub">' + x.count + ' ' + tr("partite") + pxScore(x, true) + ' · ' +
+            (x.rep_count ? tr("con la mossa del repertorio il") + ' ' + x.rep_score + '% (' + x.rep_count + ' ' + (x.rep_count === 1 ? tr("partita") : tr("partite")) + ')'
+                         : tr("la mossa del repertorio non l'hai mai giocata")) + '</div>' +
+            (g ? '<div class="px-item-sub">' + tr("ultima") + ' ' + pxGameRef(g) + '</div>' : '') +
+            '<button class="btn-delete px-act" onclick="event.stopPropagation(); gmAddGood(' + i + ')" title="' + tr("Aggiungi questa mossa al repertorio") +
+            '"><i class="ico i-plus"></i> ' + tr("Aggiungi") + '</button></div>';
+    }).join('') : ('<div class="empty-msg">' + tr("Nessuna: dove esci dal repertorio non fai più punti della mossa preparata (servono almeno 3 partite).") + '</div>'));
+}
+function pxCp(cp) {   // valutazione Lichess (punto di vista del Bianco) -> "+0.3" / "−1.5"
+    if (cp === null || cp === undefined) return '?';
+    return (cp >= 0 ? '+' : '−') + (Math.abs(cp) / 100).toFixed(1);
+}
+function gmRenderMistakes(list, t) {
+    let lich = (gm.accounts || []).some(function(a) { return a.site === 'lichess'; });
+    let fix = lich ? ' <span class="sfn-clear" role="button" tabindex="0" onclick="gmFixAnalysis()" title="' +
+        tr("Riprende l'analisi delle partite che hai fatto analizzare su Lichess dopo averle scaricate") + '">' + tr("completa le analisi") + '</span>' : '';
+    $('#games-mist-note').html((t.analysed
+        ? tr("Dalle partite analizzate dal computer su Lichess") + ' (' + t.analysed + ' ' + tr("di") + ' ' + t.in_rep + '): ' +
+          tr("errori e svarioni nelle prime 8 mosse dopo la fine della preparazione.")
+        : tr("Nessuna partita analizzata dal computer su Lichess con questi filtri. Su Lichess apri una partita e chiedi l'analisi del computer, poi torna qui.")) +
+        ' ' + tr("Chess.com non dà le analisi.") + fix);
+    $('#games-mist-n').text(list.length || '');
+    $('#games-mist').html(list.length ? list.map(function(x, i) {
+        let g = x.games[0];
+        return '<div class="px-item" role="button" tabindex="0" onclick="gm.nav.goPath(gm.report.mistakes[' + i + '].path)">' +
+            '<div class="px-item-main"><b class="px-bad">' + escHtml(x.move) + '</b> ' + (x.blunders ? tr("svarione") : tr("errore")) +
+            (x.best ? ' · ' + tr("meglio") + ' <b class="db-ok">' + escHtml(x.best) + '</b>' : '') + '</div>' + pxAfter(x.path) +
+            '<div class="px-item-sub">' + x.count + ' ' + (x.count === 1 ? tr("partita") : tr("partite")) + ' · ' +
+            (x.after === 1 ? tr("subito dopo la preparazione") : tr("alla mossa") + ' ' + x.after + ' ' + tr("dopo la preparazione")) +
+            ' · ' + pxCp(x.before) + ' → ' + pxCp(x.after_eval) + '</div>' +
+            (g ? '<div class="px-item-sub">' + tr("ultima") + ' ' + pxGameRef(g) + '</div>' : '') +
+            (x.best_uci ? '<button class="btn-delete px-act" onclick="event.stopPropagation(); gmAddBest(' + i + ')" title="' + tr("Aggiungi la mossa migliore al repertorio") +
+                '"><i class="ico i-plus"></i> ' + tr("Aggiungi") + '</button>' : '') + '</div>';
+    }).join('') : (t.analysed ? '<div class="empty-msg">' + tr("Nessun errore subito dopo la preparazione nelle partite analizzate.") + '</div>' : ''));
+}
+// ---- dalle partite al repertorio: la linea (dalla posizione iniziale, ultima mossa tua) nel corso scelto ----
+function gmCourse() {
+    let c = ($('#games-course').val() || '').trim() || tr("Il mio repertorio");
+    lsSet('buildCourse', c);
+    return c;
+}
+function gmAddMove(uci) { gmAddLine(gm.nav.path.concat([uci])); }
+function gmAddReply(i) { let x = gm.report.exits[i]; gmAddLine(x.path.concat([x.replies[0].uci])); }
+function gmAddGood(i) { let x = gm.report.good_devs[i]; gmAddLine(x.path.concat([x.uci])); }
+function gmAddBest(i) { let x = gm.report.mistakes[i]; gmAddLine(x.path.concat([x.best_uci])); }
+function gmAddLine(path) {
+    pxPost('/api/games/add_line', { color: gm.color, path: path, course: gmCourse() }).done(function(r) {
+        let c = '«' + r.course + '»';
+        showToast(r.existing ? tr("Questa linea c'è già nel repertorio.") : (r.extended ? tr("Linea allungata in") + ' ' + c + '.' : tr("Linea aggiunta in") + ' ' + c + '.'),
+                  r.existing ? null : 'success');
+        loadDueVariations();
+        gmLoadReport();
+        gmLoadTree();
+    }).fail(function(x) { showToast((x.responseJSON && x.responseJSON.error) || tr("il server non ha risposto."), 'error'); });
+}
+// ---- valutazione del motore (cloud Lichess, come in Esplora) per le tue mosse nell'albero ----
+var gmEvalCache = {}, gmEvalTimer = null;
+function gmEngineChanged(on) { lsSet('gamesEngine', on ? '1' : '0'); gmLoadTree(); }
+function pxStdUci(game, u) {   // il cloud scrive l'arrocco re->torre (e1h1): qui serve e1g1
+    let p = u && game.get(u.slice(0, 2));
+    if (p && p.type === 'k') {
+        let fix = { e1h1: 'e1g1', e1a1: 'e1c1', e8h8: 'e8g8', e8a8: 'e8c8' }[u];
+        if (fix) return fix;
+    }
+    return u;
+}
+function pxEv(pv) {   // [testo, classe] come il pannello Analisi Lichess di Esplora
+    let mate = pv.mate !== undefined && pv.mate !== null;
+    return [mate ? ((pv.mate > 0 ? '+M' : '−M') + Math.abs(pv.mate)) : ((pv.cp >= 0 ? '+' : '−') + Math.abs(pv.cp / 100).toFixed(2)),
+            mate ? (pv.mate > 0 ? 'lx-ev-w' : 'lx-ev-b') : (pv.cp >= 20 ? 'lx-ev-w' : (pv.cp <= -20 ? 'lx-ev-b' : 'lx-ev-eq'))];
+}
+function gmEval(t, my) {
+    $('#games-eval').empty();
+    clearTimeout(gmEvalTimer);
+    if (!t.mine || !t.moves.length || !$('#games-engine').prop('checked')) return;
+    let fen = t.fen, game = gm.nav.game;
+    let show = function(d) {
+        if (my !== gm.treeReq) return;
+        if (d.error) { $('#games-eval').text(d.error); return; }
+        if (!d.pvs || !d.pvs.length) { $('#games-eval').text(tr("Posizione non presente nel cloud Lichess (capita nelle linee meno comuni).")); return; }
+        let evals = {}, best = null;
+        d.pvs.forEach(function(pv) {
+            let u = pxStdUci(game, (pv.moves || '').split(' ')[0]);
+            if (!u || evals[u]) return;
+            evals[u] = pxEv(pv);
+            if (!best) best = u;
+        });
+        $('#games-moves').html(pxTreeRows(t, 'gm', true, { add: true, evals: evals }));
+        let mv = best ? game.move({ from: best.slice(0, 2), to: best.slice(2, 4), promotion: best[4] }) : null;
+        if (mv) game.undo();
+        $('#games-eval').html('Stockfish cloud · ' + tr("migliore") + ' <b>' + escHtml(mv ? pxLabel(gm.nav.path.length, mv.san) : best) + '</b> ' + evals[best][0] +
+            ' · ' + tr("prime 5 mosse, + = meglio per il Bianco") + ' · ' + tr("profondità") + ' ' + (d.depth || '?'));
+    };
+    if (gmEvalCache[fen]) { show(gmEvalCache[fen]); return; }
+    $('#games-eval').text(tr("Interrogo il cloud") + '…');
+    // scorrendo a raffica non si fa una richiesta per mossa: Lichess risponderebbe 429
+    gmEvalTimer = setTimeout(function() {
+        fetch('https://lichess.org/api/cloud-eval?multiPv=5&fen=' + encodeURIComponent(fen))
+            .then(function(r) {
+                if (r.status === 404) return { pvs: [] };
+                if (r.status === 429) throw new Error('429');
+                if (!r.ok) throw new Error('http');
+                return r.json();
+            })
+            .then(function(d) { gmEvalCache[fen] = d; show(d); })
+            .catch(function(e) {
+                show({ error: e.message === '429' ? tr("Limite richieste raggiunto: attendi qualche secondo.") : tr("Cloud Lichess non raggiungibile (sei offline?).") });
+            });
+    }, 250);
 }
 function gmLine(i) {   // la linea sulla scacchiera, fin dove arriva
     let l = gm.report.lines[i];
@@ -398,7 +551,8 @@ function gmLoadTree() {
         if (my !== gm.treeReq) return;
         gm.nav.top = t.moves.length ? t.moves[0].uci : null;
         gm.nav.setBase(t.mine ? t.rep.map(function(r) { return moveArrow(r.uci, 'green'); }) : []);
-        $('#games-moves').html(pxTreeRows(t, 'gm', true));
+        $('#games-moves').html(pxTreeRows(t, 'gm', true, { add: true }));
+        gmEval(t, my);
     });
 }
 
