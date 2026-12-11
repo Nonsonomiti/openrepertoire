@@ -428,6 +428,26 @@ def import_pgn():
     save_data(data)
     return jsonify({"success": True, "imported": imported, "skipped": skipped})
 
+def _node_comment(node):
+    """Commento dopo la mossa, compatibile python-chess 1.x (node.comment: str) e 2.x (node.comments: list)."""
+    c = getattr(node, 'comments', None)
+    if isinstance(c, list):
+        return "\n".join(x for x in c if x)
+    return getattr(node, 'comment', '') or ''
+
+def _node_starting_comment(node):
+    """Commento prima della mossa (inizio ramo). In 2.x esiste solo sui ChildNode, come lista."""
+    c = getattr(node, 'starting_comments', None)
+    if isinstance(c, list):
+        return "\n".join(x for x in c if x)
+    return getattr(node, 'starting_comment', '') or ''
+
+def _set_node_comment(node, text):
+    if isinstance(getattr(node, 'comments', None), list):
+        node.comments = [text] if text else []
+    else:
+        node.comment = text
+
 def _main_line(game):
     """Solo la linea principale (variazioni[0]): le diramazioni diventano TESTO accodato al commento
        ("Altra opzione: ..."), come servono i corsi in cui i rami sono idee dell'autore, non linee."""
@@ -435,7 +455,7 @@ def _main_line(game):
     node = game
     while node.variations:
         main_node = node.variations[0]
-        combined_comment = main_node.comment if main_node.comment else ""
+        combined_comment = _node_comment(main_node)
         if len(node.variations) > 1:
             alt_lines = []
             for alt_node in node.variations[1:]:
@@ -473,7 +493,7 @@ def _tree_lines(game):
             if id(n) in marks:
                 labels.append("%d%s%s" % (board.fullmove_number, '.' if board.turn else '...', san))
             # il commento prima di un ramo ("( {perche'} 8...Qb6") spiega proprio quel ramo
-            comment = "\n".join(c for c in (n.starting_comment, n.comment) if c)
+            comment = "\n".join(c for c in (_node_starting_comment(n), _node_comment(n)) if c)
             moves.append({"uci": n.move.uci(), "san": san, "comment": comment})
             board.push(n.move)
         lines.append((moves, " ".join(labels) or None))
@@ -1317,6 +1337,15 @@ def api_lichess_token():
     return jsonify({'success': True, 'present': True})
 
 # ===== B5: validazione FEN per il board-editor (posizione di partenza) =====
+def _status_flags(*names):
+    """Maschera dei flag di Board.status() per nome: python-chess 1.x ha chess.STATUS_*, la 2.x
+       ha rinominato/unito alcuni flag in chess.Status (es. MISSING_KING, INVALID_CASTLING_RIGHTS)."""
+    mask = 0
+    for n in names:
+        mask |= int(getattr(chess, 'STATUS_' + n, 0) or 0)
+        mask |= int(getattr(getattr(chess, 'Status', None), n, 0) or 0)
+    return mask
+
 @app.route('/api/validate_fen', methods=['POST'])
 def validate_fen():
     req = request.get_json(silent=True) or {}
@@ -1330,15 +1359,15 @@ def validate_fen():
     if not board.is_valid():
         status = board.status()
         reasons = []
-        if status & chess.STATUS_NO_WHITE_KING or status & chess.STATUS_NO_BLACK_KING:
+        if status & _status_flags('NO_WHITE_KING', 'NO_BLACK_KING', 'MISSING_KING'):
             reasons.append(tr("manca un re"))
-        if status & chess.STATUS_TOO_MANY_KINGS:
+        if status & _status_flags('TOO_MANY_KINGS'):
             reasons.append(tr("troppi re"))
-        if status & chess.STATUS_PAWNS_ON_BACKRANK:
+        if status & _status_flags('PAWNS_ON_BACKRANK'):
             reasons.append(tr("pedoni in prima/ottava traversa"))
-        if status & chess.STATUS_OPPOSITE_CHECK or status & chess.STATUS_TOO_MANY_CHECKERS:
+        if status & _status_flags('OPPOSITE_CHECK', 'TOO_MANY_CHECKERS', 'IMPOSSIBLE_CHECK'):
             reasons.append(tr("posizione di scacco impossibile"))
-        if status & chess.STATUS_BAD_CASTLING_RIGHTS:
+        if status & _status_flags('BAD_CASTLING_RIGHTS', 'INVALID_CASTLING_RIGHTS'):
             reasons.append(tr("diritti di arrocco incoerenti coi pezzi"))
         msg = tr("Posizione illegale") + (": " + ", ".join(reasons) if reasons else ".")
         return jsonify({"valid": False, "error": msg})
@@ -1516,8 +1545,8 @@ def export_pgn():
                     if mv and mv not in board.legal_moves:   # le mosse nulle "--" passano
                         break
                     node = node.variation(mv) if node.has_variation(mv) else node.add_variation(mv)
-                    if not strip and m.get('comment') and not node.comment:
-                        node.comment = m['comment']   # 1o commento non vuoto sulla mossa condivisa
+                    if not strip and m.get('comment') and not _node_comment(node):
+                        _set_node_comment(node, m['comment'])   # 1o commento non vuoto sulla mossa condivisa
                     board.push(mv)
             games.append(str(game))
     else:
@@ -1545,7 +1574,7 @@ def export_pgn():
                     node = node.add_variation(mv)
                     board.push(mv)
                     if not strip and m.get('comment'):
-                        node.comment = m['comment']
+                        _set_node_comment(node, m['comment'])
                 except Exception:
                     ok = False; break
             if ok:
