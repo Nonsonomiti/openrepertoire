@@ -224,7 +224,17 @@ const I18N_EN = /*DICT*/{
 "da questa posizione.":"from this position.",
 "linea in pausa":"line paused",
 "linee in pausa":"lines paused",
-"risolto":"resolved"
+"risolto":"resolved",
+"Calendario di studio":"Study calendar",
+"Il giorno più carico":"Busiest day",
+"Ripassi in arrivo (30 giorni)":"Upcoming reviews (30 days)",
+"Ripassi in arrivo, prossimi 30 giorni":"Upcoming reviews, next 30 days",
+"giorni di studio":"study days",
+"giorno di studio":"study day",
+"meno":"less",
+"più":"more",
+"ripassi nei prossimi 30 giorni, in media":"reviews in the next 30 days, on average",
+"settimane":"weeks"
 }/*END*/;
 function tr(s) {
     return (I18N_LANG === 'en' && Object.prototype.hasOwnProperty.call(I18N_EN, s)) ? I18N_EN[s] : s;

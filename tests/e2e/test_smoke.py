@@ -250,3 +250,17 @@ def test_risolvi_un_conflitto(page, server):
     page.wait_for_function("Object.values(globalVariantsMap).filter(v => v.paused).length === 0")
     page.wait_for_function("document.querySelector('.transp-badge').textContent === 'conflitto'")
     assert page.errors == []
+
+
+def test_calendario_di_studio(page, server):
+    page.request.post(server + '/api/import', data={'pgn': '1. e4 e5 2. Nf3 *', 'course': 'C', 'perspective': 'white'})
+    vid = page.request.get(server + '/api/due').json()['repertoire'][0]['id']
+    page.request.post(server + '/api/review', data={'id': vid, 'quality': 5})
+    page.reload()
+    page.wait_for_function('typeof navTo === "function" && cachedLists.repertoire.length === 1')
+    page.evaluate("navTo('stats')")
+    page.wait_for_function("document.querySelectorAll('.cal-week').length === 26")
+    assert page.locator('.cal-grid .cal-l4').count() == 1          # oggi, l'unico giorno di studio
+    assert page.locator('.bar-chart.dense .bar-col').count() == 30
+    assert '1 giorno di studio' in page.locator('.cal-foot').inner_text()
+    assert page.errors == []
