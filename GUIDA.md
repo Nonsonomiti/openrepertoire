@@ -116,6 +116,8 @@ A quel punto la linea esce da "da imparare" e torna in **Ripassa** quando è il 
 
 **Allenamento sui bivi.** In Ripassa, **Bivi** ti interroga solo sulle posizioni dove l'avversario ha due o più risposte nel tuo repertorio: per ognuna arriva una sua risposta e giochi la tua mossa. Sono i punti dove si sbaglia davvero; le mosse uguali in tutte le linee si saltano. Usa le linee già imparate e non in pausa del gruppo attivo; in Esplora **Allena i bivi** fa lo stesso col corso e il colore scelti. Ogni giro ne prende fino a 20: prima quelle dove sbagli di più, le altre in ordine casuale. Funziona come l'allenamento sui punti deboli (vedi [Statistiche](#7-statistiche)) e la cadenza delle linee non cambia.
 
+**Ripasso ad albero.** In Ripassa, **Albero** ti fa giocare una partita dentro il tuo repertorio, dalla prima mossa: l'avversario sceglie una delle risposte che hai preparato, tu giochi la tua, finché la linea finisce. Le risposte escono in proporzione a quanto si giocano nel database Lichess (stesse cadenze ed Elo del pannello Database di Esplora) se hai collegato il token, altrimenti in proporzione a quante tue linee le contengono. Usa le linee già imparate e non in pausa del gruppo attivo, un colore per partita a turno; in Esplora **Ripasso ad albero** fa lo stesso col corso e il colore scelti. Se sbagli riprovi, e la posizione finisce nella mappa dei punti deboli; la cadenza delle linee non cambia. Alla fine Spazio (o **Un'altra partita**) ne comincia un'altra.
+
 **Saltare quello che sai.** Nel menu del tema in alto, sotto Ripasso, puoi attivare "Salta l'inizio già giocato bene oggi". Le linee che condividono le prime mosse partono da dove cambiano.
 
 ## 5. Gestire il repertorio

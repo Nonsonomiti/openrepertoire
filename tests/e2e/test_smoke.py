@@ -321,3 +321,30 @@ def test_copertura_del_repertorio(page, server, app, monkeypatch):
     page.locator('#cov-list .cov-gap').click()
     page.wait_for_function("explorePath.join(' ') === 'e2e4' && exploreForward[0] === 'e7e6'")
     assert page.errors == []
+
+
+def test_ripasso_ad_albero(page, server):
+    pgn = '[Event "A"]\n\n1. e4 e5 2. Nf3 *\n\n[Event "B"]\n\n1. e4 c5 2. Nf3 *\n'
+    page.request.post(server + '/api/import', data={'pgn': pgn, 'course': 'C', 'perspective': 'white'})
+    for v in page.request.get(server + '/api/due').json()['repertoire']:
+        page.request.post(server + '/api/review', data={'id': v['id'], 'quality': 5})
+    page.reload()
+    page.wait_for_function('typeof navTo === "function" && cachedLists.repertoire.length === 2')
+    page.evaluate("navTo('ripassa')")
+    page.locator('#btn-walk').click()
+    page.wait_for_function("drill && drill.walk && board.state.movable.color === 'white'")
+    assert page.locator('#title').inner_text() == 'Ripasso ad albero'
+    _play(page, 'd2d4')                                       # fuori repertorio: errore, si riprova
+    page.wait_for_function("drill.walk.miss === 1 && board.state.movable.color === 'white'")
+    _play(page, 'e2e4')
+    page.wait_for_function("drill.walk.path.length === 2 && board.state.movable.color === 'white'")   # l'avversario ha risposto
+    assert page.evaluate("drill.walk.path[1]") in ('e7e5', 'c7c5')
+    _play(page, 'g1f3')
+    page.wait_for_function("document.querySelector('#btn-drill-again') !== null")
+    assert 'Fine del repertorio' in page.locator('#annotation-box').inner_text()
+    page.keyboard.press('Space')                              # un'altra partita
+    page.wait_for_function("drill.walk.games === 2 && drill.walk.path.length === 0 && board.state.movable.color === 'white'")
+    page.evaluate("navTo('esplora')")
+    page.locator('button', has_text='Ripasso ad albero').click()
+    page.wait_for_function("drill && drill.walk && drill.walk.games === 1")
+    assert page.errors == []

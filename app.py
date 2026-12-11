@@ -1463,6 +1463,40 @@ def api_forks():
     items.sort(key=lambda x: -x['score'])   # sort stabile: a parita' resta l'ordine casuale
     return jsonify({'items': items[:limit], 'total': len(items)})
 
+# ===== Ripasso ad albero: il repertorio come lo incontri in partita =====
+@app.route('/api/walk', methods=['POST'])
+def api_walk():
+    """Una posizione del ripasso ad albero: {path (uci dalla posizione iniziale), perspective, course?, group?}.
+       moves = le mosse del repertorio da qui (tue o dell'avversario) che stanno in almeno una linea gia'
+       imparata e non in pausa, con quante linee le giocano e una linea d'esempio (id, ply) per segnare
+       l'esito nella mappa dei punti deboli. Niente mosse = fine del repertorio."""
+    req = request.get_json(silent=True) or {}
+    persp = _color_arg(req.get('perspective'))
+    idx = _build_index(course_scope(req.get('course'), req.get('group')), persp)
+    board, applied = chess.Board(), []
+    for u in (req.get('path') if isinstance(req.get('path'), list) else []):
+        try:
+            board.push_uci(u)
+        except (ValueError, TypeError):
+            break
+        applied.append(u)
+    key = _pos_key(board)
+    kids, r = idx['children'].get(key, {}), idx['reach'].get(key)
+    prog, data, moves = progress_view(), idx['data'], {}
+    for vid, ply in (r['by_var'] if r else {}).items():
+        line = data.get(vid) or {}
+        mv = line.get('moves') or []
+        uci = mv[ply].get('uci') if ply < len(mv) else None
+        if uci not in kids or uci == '0000':
+            continue
+        e = prog.get(vid) or {}
+        if e.get('paused') or mai_studiata(e):
+            continue
+        m = moves.setdefault(uci, {'uci': uci, 'san': kids[uci]['san'], 'lines': 0, 'id': vid, 'ply': ply})
+        m['lines'] += 1
+    return jsonify({'fen': board.fen(), 'path': applied, 'mine': board.turn == (persp == 'white'),
+                    'moves': sorted(moves.values(), key=lambda m: -m['lines'])})
+
 @app.route('/api/drill/result', methods=['POST'])
 @locked
 def drill_result():

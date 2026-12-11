@@ -251,7 +251,14 @@ const I18N_EN = /*DICT*/{
 "Copertura del repertorio":"Repertoire coverage",
 "Trova i buchi":"Find the gaps",
 "Segue il tuo repertorio (colore e corso scelti sopra) con le risposte dell'avversario nelle proporzioni del database Lichess, con le scelte del pannello Database. Elenca le risposte frequenti a cui non hai una mossa preparata, prima quelle che incontrerai più spesso.":"Follows your repertoire (colour and course chosen above) with the opponent's replies in the proportions of the Lichess database, using the Database panel's choices. Lists the frequent replies you have no prepared move for, the ones you'll meet most often first.",
-"posizione interrogata":"position queried"
+"posizione interrogata":"position queried",
+"Fine del repertorio":"End of repertoire",
+"Giuste":"Correct",
+"Nessuna linea imparata da ripassare qui.":"No learned lines to review here.",
+"Ripasso ad albero":"Tree review",
+"Un'altra partita":"Another game",
+"Albero":"Tree",
+"Una partita dentro il tuo repertorio: l'avversario risponde con le mosse più giocate, tu giochi le tue":"A game inside your repertoire: the opponent answers with the most played moves, you play yours"
 }/*END*/;
 function tr(s) {
     return (I18N_LANG === 'en' && Object.prototype.hasOwnProperty.call(I18N_EN, s)) ? I18N_EN[s] : s;

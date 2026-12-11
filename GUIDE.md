@@ -116,6 +116,8 @@ The line then leaves the "to learn" list and comes back in **Review** when it's 
 
 **Branch point drill.** In Review, **Branch points** quizzes you only on the positions where the opponent has two or more replies in your repertoire: for each one a reply arrives and you play your move. These are the spots where people really go wrong; moves that are the same in every line are skipped. It uses the learned, unpaused lines of the active group; in Explore, **Drill branch points** does the same with the chosen course and colour. Each round takes up to 20: first the ones you miss most, the rest in random order. It works like the weak spot drill (see [Stats](#7-stats)) and the lines' schedule doesn't change.
 
+**Tree review.** In Review, **Tree** has you play a game inside your repertoire from the first move: the opponent picks one of the replies you prepared, you play yours, until the line ends. Replies come up in proportion to how often they're played in the Lichess database (same speeds and ratings as the Database panel in Explore) if you linked your token, otherwise in proportion to how many of your lines contain them. It uses the learned, unpaused lines of the active group, one colour per game in turn; in Explore, **Tree review** does the same with the chosen course and colour. If you go wrong you try again, and the position goes into the weak spot map; the lines' schedule doesn't change. At the end, Space (or **Another game**) starts a new one.
+
 **Skipping what you know.** In the theme menu at the top, under Review, you can turn on "Skip the opening you already played correctly today". Lines sharing their first moves then start where they differ.
 
 ## 5. Managing your repertoire
