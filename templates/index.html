@@ -2549,7 +2549,7 @@
             editOrient = (v.perspective === 'black') ? 'black' : 'white';
             (v.moves || []).forEach(function(m) {
                 let mv = playUci(editGame, m.uci);
-                if (mv) editMoves.push({ uci: m.uci, san: mv.san, comment: m.comment || '' });
+                if (mv) editMoves.push({ uci: m.uci, san: mv.san, comment: m.comment || '', alts: m.alts || [] });
             });
         } else {
             $('#edit-title').val(opts.title || '');
@@ -2631,7 +2631,8 @@
                 chapter: $('#edit-chapter').val().trim(),
                 perspective: $('#edit-perspective').val(),
                 startFen: editStartFen,
-                moves: editMoves.map(function(m) { return { uci: m.uci, comment: m.comment }; })
+                // i rami dell'autore viaggiano con la mossa (anche in un fork); una mossa rigiocata uguale li ritrova dal server
+                moves: editMoves.map(function(m) { return (m.alts && m.alts.length) ? { uci: m.uci, comment: m.comment, alts: m.alts } : { uci: m.uci, comment: m.comment }; })
             }),
             success: function(res) {
                 showToast(res.rekeyed ? tr("Variante salvata (ricollocata per le nuove mosse).") : tr("Variante salvata."), 'success');
@@ -2877,7 +2878,10 @@
         if (v.moves) return $.Deferred().resolve(v).promise();
         if (!_movesReq[id]) {
             let req = $.getJSON('/api/variation', { id: id }).then(function(full) {
-                full.moves.forEach(function(m) { m.text = stripCmds(m.comment); m.shapes = commentShapes(m.comment); });
+                full.moves.forEach(function(m, i) {
+                    m.text = stripCmds(m.comment); m.shapes = commentShapes(m.comment);
+                    m.note = [m.text, altsText(full.startFen, i, m.alts)].filter(Boolean).join('\n');   // cio' che si mostra
+                });
                 v.moves = full.moves;
                 return v;
             });
@@ -2969,8 +2973,8 @@
 
             html += `<div class="rd-move"${isCurrent ? ' id="read-cur"' : ''}>`;
             html += `<span class="san-link ${moveCls}" onclick="jumpToReadMove(${i+1})">${moveStr}</span>`;
-            if (m.text) {
-                html += ` <span class="rd-comment${isFuture ? ' is-future' : ''}">${parseCommentMoves(m.text, i).replace(/\n/g, '<br>')}</span>`;
+            if (m.note) {
+                html += ` <span class="rd-comment${isFuture ? ' is-future' : ''}">${parseCommentMoves(m.note, i).replace(/\n/g, '<br>')}</span>`;
             }
             html += `</div>`;
         }
@@ -3087,14 +3091,23 @@
         return turnAtIndex === userColor;
     }
 
-    // Commento "vero" = annotazione dal PGN. Le sole diramazioni ripiegate dall'import
-    // ("Altra opzione: ...") NON contano come annotazione: la mossa resta non commentata.
-    function hasRealAnnotation(comment) {
-        if (!comment) return false;
-        let stripped = comment.split('\n')
-            .filter(function(line){ let t = line.trim(); return t !== '' && t.indexOf('Altra opzione:') !== 0; })
-            .join('').trim();
-        return stripped !== '';
+    // Commento "vero" = annotazione dal PGN (m.text). I soli rami dell'autore (m.alts) NON contano come
+    // annotazione: sulla mossa del computer il Learn non si ferma per loro (si vedono insieme al commento).
+    function hasRealAnnotation(m) { return !!(m && m.text); }
+
+    // Rami dell'autore: moves[i].alts = [[SAN...]] dalla posizione PRIMA della mossa i, mostrati come
+    // nel PGN, uno per riga tra parentesi: "(5... Nf6 6. Nc3 Be7)". I SAN diventano cliccabili come
+    // quelli dei commenti (il numero porta il contesto del bivio). Niente testo dentro le varianti.
+    function altsText(startFen, i, alts) {
+        if (!alts || !alts.length) return '';
+        let f = String(startFen || '').split(' ');
+        let first = (Math.max(1, parseInt(f[5], 10) || 1) - 1) * 2 + (f[1] === 'b' ? 1 : 0) + i;   // semimossa del bivio
+        return alts.map(function(a) {
+            return '(' + a.map(function(san, j) {
+                let p = first + j, n = Math.floor(p / 2) + 1;
+                return p % 2 === 0 ? n + '. ' + san : (j === 0 ? n + '... ' + san : san);
+            }).join(' ') + ')';
+        }).join('\n');
     }
 
     // Ogni passo del training finisce riallineando chi puo' muovere (e il bottone suggerimento)
@@ -3165,7 +3178,7 @@
             if (phase === 'LEARN') {
                 waitingForAck = true;
                 let targetMoveHTML = `<div class="learn-prompt">${tr("Cosa giocare ora")}: <strong>${expectedMove.san}</strong></div>`;
-                let commentHTML = expectedMove.text ? `<div class="learn-comment">${parseCommentMoves(expectedMove.text, moveIndex).replace(/\n/g, '<br>')}</div>` : '';
+                let commentHTML = expectedMove.note ? `<div class="learn-comment">${parseCommentMoves(expectedMove.note, moveIndex).replace(/\n/g, '<br>')}</div>` : '';
                 $('#annotation-box').html(`${targetMoveHTML}${commentHTML}<button class="btn" id="btn-avanti">${tr("Fammi muovere")}<span class="kbd">${tr("Spazio")}</span></button>`).show();
                 // la mossa da imparare come freccia, piu' le frecce dell'autore
                 setCtxShapes(expectedMove.shapes.concat([moveArrow(expectedMove.uci)]));
@@ -3181,11 +3194,11 @@
             } else { waitingForAck = false; $('#annotation-box').hide(); setCtxShapes([]); }
         } else {
             setStatus(`${tr("Mossa del computer")} (${oppColorName})...`, 'muted');
-            if (phase === 'LEARN' && hasRealAnnotation(expectedMove.text)) {
+            if (phase === 'LEARN' && hasRealAnnotation(expectedMove)) {
                 waitingForAck = true;
                 $('#annotation-box').html(`
                     <div class="learn-prompt is-opp">${expectedMove.uci === '0000' ? tr("Nota finale") : (tr("Il computer gioca") + ': <strong>') + expectedMove.san + '</strong>'}</div>
-                    <div class="learn-comment">${parseCommentMoves(expectedMove.text, moveIndex).replace(/\n/g, '<br>')}</div>
+                    <div class="learn-comment">${parseCommentMoves(expectedMove.note, moveIndex).replace(/\n/g, '<br>')}</div>
                     <button class="btn" id="btn-avanti">${tr("Avanti")}<span class="kbd">${tr("Spazio")}</span></button>
                 `).show();
                 setCtxShapes(expectedMove.shapes);
@@ -3261,7 +3274,7 @@
 
                 setStatus(`${tr("Sbagliato!")}`, 'bad');
                 let targetMoveHTML = `<div class="miss-prompt">${tr("Devi giocare")}: <strong>${expectedMove.san}</strong></div>`;
-                let commentHTML = expectedMove.text ? `<div class="miss-hint"><strong>${tr("Suggerimento")}:</strong><br>${parseCommentMoves(expectedMove.text, moveIndex).replace(/\n/g, '<br>')}</div>` : '';
+                let commentHTML = expectedMove.note ? `<div class="miss-hint"><strong>${tr("Suggerimento")}:</strong><br>${parseCommentMoves(expectedMove.note, moveIndex).replace(/\n/g, '<br>')}</div>` : '';
                 $('#annotation-box').html(targetMoveHTML + commentHTML).show();
             }
             syncTrainMovable();
@@ -3301,9 +3314,6 @@
 
     // --- NUOVO MOTORE PREVIEW INTELLIGENTE ---
     function parseCommentMoves(comment, baseMoveIndex) {
-        // Diramazioni ripiegate dall'import: via l'etichetta "Altra opzione:" e la riga vuota,
-        // restano solo le mosse tra parentesi (come le scriverebbe l'autore in notazione).
-        comment = comment.replace(/\n*[ \t]*Altra opzione:[ \t]*([^\n\r]*)/g, '\n($1)').trim();
         // Marcatori degli export Chessable: parentesi vere, titoli e link come testo. @@StartFEN@@ fissa
         // la posizione da cui partono le mosse scritte dopo, fino al FEN successivo o alla fine.
         comment = comment.replace(/@@StartBracket@@/g, '(').replace(/@@EndBracket@@/g, ')').replace(/@@(?:Link|Header)(?:Start|End)@@/g, '');
@@ -3402,7 +3412,7 @@
             let moveStr = `${moveLabel(i)} ${m.san}`;
 
             html += `<strong class="san-link" onclick="jumpToMove(${i + 1})">${moveStr}</strong> `;
-            if (m.text) { html += `<span class="anno-comment">{ ${parseCommentMoves(m.text, i)} }</span> `; }
+            if (m.note) { html += `<span class="anno-comment">{ ${parseCommentMoves(m.note, i)} }</span> `; }
         }
         html += `</div><hr class="anno-hr">`;
 

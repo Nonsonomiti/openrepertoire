@@ -70,7 +70,7 @@ A line identical to one you already have in another course (same starting positi
 
 **From a Lichess study, without a file.** At the bottom of the panel, pick one of your studies from the list or paste a study link, then press Import study. An empty course = the study name; Automatic takes the colour from each chapter's board; "Each branch is a line to study" is already ticked. If you import it again after changing it on Lichess, only the new lines arrive and your progress stays. Public studies can be imported from their link without a token; listing your private studies needs a [token with study permissions](#10-lichess-token).
 
-**"Each branch is a line to study".** Tick this for Lichess studies and for repertoires you built yourself with ChessBase or SCID: every branch becomes its own line. Leave it off for courses you bought: there the branches are the author's ideas, so only the main line is studied and the side moves appear inside the comment, where you can click them to preview them on the board.
+**"Each branch is a line to study".** Tick this for Lichess studies and for repertoires you built yourself with ChessBase or SCID: every branch becomes its own line. Leave it off for courses you bought: there the branches are the author's ideas, so only the main line is studied and the side moves appear in brackets under the move's comment, where you can click them to preview them on the board.
 
 Arrows and circles drawn by the author in the PGN appear on the board by themselves.
 
@@ -219,14 +219,17 @@ The token stays on your computer in `lichess_token.txt`.
 
 "⋯" menu → **Data folder** shows where everything is and opens it. To back up or move your data, copy these files:
 
-- `repertoire.json`: courses and progress
+- `repertoire.json`: courses (lines, moves and comments)
+- `progress.json`: review progress (schedule, stats, pauses)
 - `personal.json`: endgames, notes, groups
 - `games.json`: downloaded games and opponents
 - `lichess_token.txt`: your token
 
 The default locations are `Library/Application Support/OpenRepertoire` in your home folder on a Mac, `%APPDATA%\OpenRepertoire` on Windows and `~/.local/share/openrepertoire` on Linux. With the source-code version, the files sit next to `app.py`.
 
-**Automatic copies.** On the first save of each day the app copies `repertoire.json` and `personal.json` into the `backups` subfolder (for example `backups/repertoire-20261211.json`) and keeps the last 14 copies of each. To go back to an earlier day, quit the app and copy that file over `repertoire.json` (or `personal.json`), removing the date from the name. `trash.json` holds the bin.
+**Automatic copies.** On the first save of each day the app copies `repertoire.json`, `progress.json` and `personal.json` into the `backups` subfolder (for example `backups/repertoire-20261211.json`) and keeps the last 14 copies of each. To go back to an earlier day, quit the app and copy that file over `repertoire.json` (or `personal.json`), removing the date from the name; for courses, copy the `repertoire-` and `progress-` files of the same day together. `trash.json` holds the bin.
+
+Up to version 1.1.5 your progress lived inside `repertoire.json`: on first launch the app moves it into `progress.json` by itself, so a review saves only that and is instant even with thousands of lines. Before that it keeps a full copy of the file as it was, `backups/repertoire-prima-della-divisione-….json`, which is never deleted.
 
 You can also keep a PGN copy with Export / backup, though that doesn't include your progress.
 

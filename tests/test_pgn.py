@@ -45,12 +45,14 @@ def test_import_linea_principale_con_commenti(app, import_pgn):
     assert v['srs']['rep'] == 0 and v['stats']['reviews'] == 0
 
 
-def test_import_senza_tree_ripiega_i_rami_nel_commento(app, import_pgn):
-    import_pgn('1. e4 e5 (1... c5 2. Nf3) 2. Nf3 *', course='C')
+def test_import_senza_tree_mette_i_rami_in_alts(app, import_pgn):
+    # niente testo generato nel commento: il ramo sta in alts, sulla mossa a cui fa da alternativa
+    import_pgn('1. e4 e5 {aperta} (1... c5 2. Nf3) (1... e6) 2. Nf3 *', course='C')
     [v] = _vars(app)
     assert _ucis(v) == ['e2e4', 'e7e5', 'g1f3']
-    assert v['moves'][1]['comment'].startswith('Altra opzione:')
-    assert 'c5' in v['moves'][1]['comment']
+    assert v['moves'][1]['comment'] == 'aperta'
+    assert v['moves'][1]['alts'] == [['c5', 'Nf3'], ['e6']]
+    assert 'alts' not in v['moves'][0] and 'alts' not in v['moves'][2]
 
 
 def test_import_tree_una_linea_per_ramo(app, import_pgn):

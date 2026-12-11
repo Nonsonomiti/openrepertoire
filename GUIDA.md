@@ -70,7 +70,7 @@ Una linea identica a una che hai già in un altro corso (stessa posizione di par
 
 **Da uno studio Lichess, senza file.** In fondo al pannello, scegli uno dei tuoi studi dall'elenco oppure incolla il link di uno studio, poi premi Importa studio. Corso vuoto = il nome dello studio; Automatico prende il colore dalla scacchiera di ogni capitolo; "Ogni ramo è una linea da studiare" è già spuntata. Se lo reimporti dopo averlo cambiato su Lichess arrivano solo le linee nuove e i tuoi progressi restano. Gli studi pubblici si importano dal link anche senza token; per vedere l'elenco dei tuoi studi privati serve un [token con i permessi sugli studi](#10-token-lichess).
 
-**"Ogni ramo è una linea da studiare".** Spuntala per gli studi Lichess e per i repertori fatti da te con ChessBase o SCID: ogni ramo diventa una linea a sé. Lasciala spenta per i corsi acquistati: lì i rami sono idee dell'autore, quindi si studia solo la linea principale e le mosse secondarie stanno nel commento, dove puoi cliccarle per vederle sulla scacchiera.
+**"Ogni ramo è una linea da studiare".** Spuntala per gli studi Lichess e per i repertori fatti da te con ChessBase o SCID: ogni ramo diventa una linea a sé. Lasciala spenta per i corsi acquistati: lì i rami sono idee dell'autore, quindi si studia solo la linea principale e le mosse secondarie compaiono tra parentesi sotto il commento della mossa, dove puoi cliccarle per vederle sulla scacchiera.
 
 Le frecce e i cerchi disegnati dall'autore nel PGN compaiono da soli sulla scacchiera.
 
@@ -219,14 +219,17 @@ Il token resta sul tuo computer in `lichess_token.txt`.
 
 Menu "⋯" → **Cartella dei dati** mostra dove sta tutto e la apre. Per un backup o per spostare i dati, copia questi file:
 
-- `repertoire.json`: corsi e progressi
+- `repertoire.json`: corsi (linee, mosse e commenti)
+- `progress.json`: progressi dei ripassi (cadenza, statistiche, pause)
 - `personal.json`: finali, note, gruppi
 - `games.json`: partite scaricate e avversari
 - `lichess_token.txt`: il token
 
 Le cartelle predefinite sono `Library/Application Support/OpenRepertoire` nella tua cartella Inizio su Mac, `%APPDATA%\OpenRepertoire` su Windows e `~/.local/share/openrepertoire` su Linux. Con la versione col codice, i file stanno accanto ad `app.py`.
 
-**Copie automatiche.** Al primo salvataggio di ogni giorno l'app copia `repertoire.json` e `personal.json` nella sottocartella `backups` (per esempio `backups/repertoire-20261211.json`) e tiene le ultime 14 copie di ciascuno. Per tornare a un giorno passato, chiudi l'app e copia quel file al posto di `repertoire.json` (o `personal.json`), togliendo la data dal nome. `trash.json` contiene il cestino.
+**Copie automatiche.** Al primo salvataggio di ogni giorno l'app copia `repertoire.json`, `progress.json` e `personal.json` nella sottocartella `backups` (per esempio `backups/repertoire-20261211.json`) e tiene le ultime 14 copie di ciascuno. Per tornare a un giorno passato, chiudi l'app e copia quel file al posto di `repertoire.json` (o `personal.json`), togliendo la data dal nome; per i corsi copia insieme `repertoire-` e `progress-` dello stesso giorno. `trash.json` contiene il cestino.
+
+Fino alla versione 1.1.5 i progressi stavano dentro `repertoire.json`: al primo avvio l'app li sposta da sola in `progress.json`, così un ripasso salva solo quelli ed è immediato anche con migliaia di linee. Prima tiene una copia intera del file com'era, `backups/repertoire-prima-della-divisione-….json`, che non viene mai cancellata.
 
 Puoi anche tenere una copia in PGN con Esporta / backup, che però non contiene i progressi.
 

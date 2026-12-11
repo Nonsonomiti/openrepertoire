@@ -119,9 +119,9 @@ def test_copia_giornaliera_una_al_giorno(app):
     assert not os.path.exists(folder)                    # niente da copiare: il file non c'era
     app.save_data({'a': 2})
     app.save_data({'a': 3})
-    files = os.listdir(folder)
-    assert len(files) == 1 and files[0].startswith('repertoire-')
-    assert json.load(open(os.path.join(folder, files[0]))) == {'a': 1}   # com'era prima del primo salvataggio di oggi
+    files = sorted(os.listdir(folder))   # linee e stato di ripasso in coppia, una copia al giorno
+    assert [f.split('-')[0] for f in files] == ['progress', 'repertoire']
+    assert json.load(open(os.path.join(folder, files[1]))) == {'a': 1}   # com'era prima del primo salvataggio di oggi
 
 
 def test_copie_giornaliere_ruotano(app):
