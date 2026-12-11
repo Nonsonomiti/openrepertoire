@@ -56,6 +56,7 @@ function resetTrainBoard() { syncPauseBtn(); cgMovable(board, game, null); cgPos
 // --- READ MODE ---
 function startReadMode(id, modeContext, atMove) {
     whenMoves(id, function(v) {
+        stopDrill();
         isPreviewing = false;
         currentListMode = modeContext;
         currentVariation = v;
@@ -193,6 +194,7 @@ function knownPrefix(v) {   // -> { idx: da dove ripartire, skipped: tue mosse s
 // --- TRAINING (CHESSABLE STYLE) ---
 function startTraining(id, modeContext) {
     whenMoves(id, function(v) {
+        stopDrill();
         isPreviewing = false;
         currentListMode = modeContext;
         currentVariation = v;
@@ -202,7 +204,7 @@ function startTraining(id, modeContext) {
         phase = isLearned(currentVariation) ? 'REVIEW' : 'LEARN';
         reviewSession = isLearned(currentVariation);
         madeMistake = false;
-        mistakeCount = 0;
+        mistakeCount = 0; missedPlies = [];
         mistakeReviewQueue = [];
         mistakeReviewRound = 0;
         currentMistakeIdxInQueue = 0;
@@ -221,7 +223,7 @@ function startTraining(id, modeContext) {
             replayTo(game, moveIndex);
             $('#train-chips').append(('<span>' + tr("Saltate") + ' ') + skip.skipped + (skip.skipped === 1 ? (' ' + tr("mossa già giocata")) : (' ' + tr("mosse già giocate"))) + (' ' + tr("oggi") + '</span>'));
         }
-        userMovesAsked = userMovesFrom(currentVariation, moveIndex);
+        userMovesAsked = userMovesFrom(currentVariation, moveIndex); askedFrom = moveIndex;
         cgPosition(board, game, lastPlayedUci(), false);
         setStatus("", null); $('#read-controls, #read-note').hide();
         updateTitle(); handleStep();
@@ -448,7 +450,7 @@ function evaluateUserMove(source, target) {
         if (phase === 'REVIEW_ERRORS') {
             setStatus(`${tr("Sbagliato! La mossa era")}: ${expectedMove.san}. ${tr("Riprova.")}`, 'bad');
         } else {
-            if (!mistakeReviewQueue.includes(moveIndex)) { mistakeReviewQueue.push(moveIndex); mistakeCount++; }
+            if (!mistakeReviewQueue.includes(moveIndex)) { mistakeReviewQueue.push(moveIndex); mistakeCount++; missedPlies.push(moveIndex); }
 
             setStatus(`${tr("Sbagliato!")}`, 'bad');
             let targetMoveHTML = `<div class="miss-prompt">${tr("Devi giocare")}: <strong>${expectedMove.san}</strong></div>`;
@@ -608,7 +610,8 @@ function showSummary() {
         if (reviewSession && userMovesAsked) errTxt += ' ' + tr("in") + ' ' + userMovesAsked + ' ' + (userMovesAsked === 1 ? tr("mossa") : tr("mosse"));
         html += `<div class="review-recent" id="review-result">${errTxt}</div>`;
         let reviewed = currentVariation;
-        let body = reviewSession ? { id: reviewed.id, errors: mistakeCount, moves: userMovesAsked }
+        // missed/from: quali tue mosse hai sbagliato, per la mappa dei punti deboli (solo nei ripassi)
+        let body = reviewSession ? { id: reviewed.id, errors: mistakeCount, moves: userMovesAsked, missed: missedPlies.slice(), from: askedFrom }
                                  : { id: reviewed.id, quality: madeMistake ? 4 : 5 };
         $.ajax({
             url: '/api/review', type: 'POST', contentType: 'application/json',
@@ -690,6 +693,7 @@ function syncTrainMovable() {
     $('#btn-hint').toggle(can && phase !== 'LEARN');
 }
 function onUserMove(orig, dest) {
+    if (drillActive()) { drillMove(orig, dest); return; }
     if (!canUserMove()) { cgPosition(board, game, lastPlayedUci(), false); return; }
     if (waitingForAck) {   // Fase 1: giocata dal prompt, la mossa avversaria non va rianimata
         $('#annotation-box').hide(); waitingForAck = false; pendingOppMove = null; pendingOppFen = null;
@@ -704,7 +708,7 @@ function showHint() {
     let m = currentVariation.moves[moveIndex];
     hintLevel = Math.min(hintLevel + 1, 2);
     madeMistake = true;
-    if (phase !== 'REVIEW_ERRORS' && !mistakeReviewQueue.includes(moveIndex)) { mistakeReviewQueue.push(moveIndex); mistakeCount++; }
+    if (phase !== 'REVIEW_ERRORS' && !mistakeReviewQueue.includes(moveIndex)) { mistakeReviewQueue.push(moveIndex); mistakeCount++; missedPlies.push(moveIndex); }
     setCtxShapes(hintLevel === 1 ? [{ orig: m.uci.slice(0, 2), brush: 'yellow' }] : [moveArrow(m.uci, 'yellow')]);
     setStatus(hintLevel === 1 ? tr("Suggerimento: muovi il pezzo cerchiato") : (tr("Suggerimento") + ': ') + m.san, 'warn');
 }
@@ -754,6 +758,10 @@ $(document).on('keydown', function(event) {
     if (!$('#view-train').hasClass('active')) return;
     if (event.key === 'f' || event.key === 'F') { event.preventDefault(); flipBoard(); return; }
     if (event.key === 'b' || event.key === 'B') { event.preventDefault(); toggleBlind(); return; }
+    if (drillActive()) {   // allenamento su posizioni: Spazio = ricomincia a fine giro
+        if ((event.code === 'Space' || event.key === ' ') && !event.repeat) { event.preventDefault(); if ($('#btn-drill-again').is(':visible')) $('#btn-drill-again').click(); }
+        return;
+    }
     if (phase === 'READ') {
         if (event.code === 'ArrowRight') { event.preventDefault(); nextMoveRead(); }
         else if (event.code === 'Space') {

@@ -466,6 +466,13 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 .hard-row, .stat-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 2px; font-size: var(--fs-sm); border-bottom: 1px solid var(--border-color); }
 .hard-row span:first-child, .stat-row .s-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-main); }
 .hard-row .hard-err { color: var(--accent-red); white-space: nowrap; }
+/* Punti deboli: titolo della sezione col pulsante dell'allenamento, posizioni come le note (miniatura + testo) */
+.stats-h-act { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.stats-h-act .btn { width: auto; margin: 0; padding: 6px 12px; font-size: var(--fs-sm); }
+.weak-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0 24px; }
+.weak-item .note-mini-btn { flex-basis: 84px; }
+.weak-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-main); }
+.weak-item .hard-err { margin-top: 4px; font-size: var(--fs-xs); color: var(--accent-red); }
 .stat-row .s-meta { font-size: var(--fs-xs); color: var(--text-faint); white-space: nowrap; }
 .stat-row .s-acc { min-width: 44px; text-align: right; font-weight: 600; color: var(--text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .stat-row .s-acc.good { color: var(--accent-green); }

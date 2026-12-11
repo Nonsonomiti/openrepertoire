@@ -24,6 +24,7 @@ let moveIndex = 0;
 let phase = 'NONE';
 let madeMistake = false;
 let mistakeCount = 0;        // mosse distinte sbagliate nella variante: da qui esce la valutazione
+let missedPlies = [], askedFrom = 0;   // quali tue mosse hai sbagliato e da dove si interroga: mappa dei punti deboli
 let userMovesAsked = 0;      // tue mosse interrogate (senza l'inizio saltato): la valutazione e' in proporzione
 let reviewSession = false;   // true solo quando si RIPASSA (rep>0), non quando si impara
 let mistakeReviewQueue = []; 
@@ -257,6 +258,7 @@ function navTo(nav) {
     if (area !== currentArea) showArea(area);
     lsSet('area', area); lsSet('lastNav_' + area, nav);
     setNavActive(nav);
+    stopDrill();
     if (PERSONAL_NAVS[nav]) window[PERSONAL_NAVS[nav]]();
     else if (nav === 'repertorio') { showView('repertoire'); if (_repDirty) renderRepertoire(); }
     else if (nav === 'stats') openStats();
@@ -1376,7 +1378,7 @@ function accClass(acc, reviews) { if (!reviews) return ''; return acc >= 85 ? 'g
 
 function openStats() {
     setNavActive('stats');
-    $.get('/api/stats', { group: focusGroup }, function(s) { renderStats(s); showView('stats'); });
+    $.get('/api/stats', { group: focusGroup }, function(s) { renderStats(s); showView('stats'); loadWeak(); });
 }
 
 function renderStats(s) {
@@ -1450,6 +1452,9 @@ function renderStats(s) {
             <div class="bar-chart" role="group" aria-label="${tr("Ripassi in arrivo, prossimi 14 giorni")}">${barsHtml}</div>
             <h3 class="stats-h">${tr("Varianti più difficili")} · ${tr("ultimi 10 ripassi")}</h3>
             <div class="hard-list">${hardestHtml}</div>
+            <h3 class="stats-h stats-h-act"><span>${tr("Posizioni dove sbagli di più")}</span><button class="btn" id="btn-weak-drill" onclick="drillWeak()" hidden>${tr("Allenati su queste")}</button></h3>
+            <p class="panel-hint mt-0">${tr("Errori sommati per posizione: una mossa sbagliata in più linee pesa di più. Contano i ripassi e gli allenamenti su posizioni.")}</p>
+            <div class="weak-list" id="weak-list"></div>
         `);
 }
 

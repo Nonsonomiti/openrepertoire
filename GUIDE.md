@@ -163,6 +163,8 @@ Explore shows your whole repertoire as a tree. Choose the colour and course at t
 
 Totals, accuracy, your study streak, recall rate over the last 14 days, accuracy by course and colour, reviews coming up in the next 14 days, and your hardest lines. The hardest are the ones you get wrong most often in your last 10 reviews, not the ones with the most mistakes overall: a line you used to miss months ago and now know doesn't show up. Click one to read it again.
 
+**Positions where you go wrong most.** Below the hardest lines are the positions where you make the most mistakes, each with a small board. Mistakes are counted move by move and added up per position: if several lines go through the same position (even by another move order), your mistakes there count for all of them. The last 8 attempts at each of your moves in reviews count, so a move you now know drops out quickly. Click the small board to open the line at that position. **Drill these** quizzes you on those positions only: the opponent's move arrives and you play yours. Any move your repertoire plays from there is accepted. If you go wrong you see the arrow, play the right move and the position goes back to the end of the queue, once. The result of the first try goes into the map; the lines' schedule doesn't change.
+
 ## 8. The Personal area
 
 Games, opponents and endgames are stored separately from your courses (`games.json` and `personal.json`). Build and Sparring need the [token](#10-lichess-token).

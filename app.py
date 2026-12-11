@@ -1116,6 +1116,8 @@ def get_due():
     for vid, vdata in data.items():
         light = {k: v for k, v in vdata.items() if k != 'moves'}
         light['id'] = vid
+        if isinstance(light.get('stats'), dict) and 'pos' in light['stats']:   # mappa dei punti deboli: resta sul server
+            light['stats'] = {k: x for k, x in light['stats'].items() if k != 'pos'}
         repertoire.append(light)
 
         # "Mai studiata" != "sbagliata di recente": quando sbagli troppo SM-2 azzera rep, ma la
@@ -1200,6 +1202,14 @@ def review():
     prog = load_progress()
     prog[vid] = e = _entry(prog, vid)
     apply_review(e, quality)
+    # Mappa dei punti deboli: quali TUE mosse hai sbagliato (missed = indici delle mosse, from = prima mossa
+    # interrogata: con "salta l'inizio" le prime non si chiedono). Solo nei ripassi, non quando impari.
+    missed = req.get('missed')
+    if isinstance(missed, list):
+        start = _int_field(req.get('from')) or 0
+        miss = set(x for x in missed if _int_field(x) is not None)
+        line = lines_view()[vid]
+        record_positions(e, line, [(i, i in miss) for i in user_plies(line, start)])
     save_progress(prog)
 
     # Il client aggiorna la variante sul posto invece di riscaricare tutto l'elenco
@@ -1251,6 +1261,162 @@ def apply_review(v, quality):
     hist.append({'date': datetime.now().isoformat(), 'q': quality})
     st['history'] = hist[-20:]   # mantiene le ultime 20 valutazioni
     v['stats'] = st
+
+# ===== Mappa dei punti deboli: errori per POSIZIONE, non solo per linea =====
+# In progress.json, per ogni linea: stats.pos = {"indice della mossa": [uci, "01001"]}, gli ultimi POS_KEEP esiti
+# della TUA mossa a quell'indice (1 = sbagliata o chiesto il suggerimento). Niente nelle varianti. La mossa (uci)
+# fa da controllo: se modifichi la linea e a quell'indice c'e' un'altra mossa, la storia vecchia non vale piu'.
+# Le linee che passano dalla stessa posizione (anche per trasposizione) si sommano: una posizione condivisa da
+# 20 linee e sbagliata spesso pesa piu' di una linea sbagliata una volta.
+POS_KEEP = 8
+
+def user_plies(v, start=0):
+    """Indici delle mosse dell'UTENTE nella linea (dal tratto della posizione di partenza), da start in poi.
+       La mossa nulla (--) non si chiede."""
+    moves = v.get('moves') or []
+    white_first = True
+    if v.get('startFen'):
+        try:
+            white_first = chess.Board(v['startFen']).turn == chess.WHITE
+        except ValueError:
+            pass
+    own_white = (v.get('perspective') or 'white') == 'white'
+    return [i for i in range(max(0, start), len(moves))
+            if (i % 2 == 0) == (white_first == own_white) and (moves[i].get('uci') or '0000') != '0000']
+
+def record_positions(e, line, outcomes):
+    """outcomes = [(indice, sbagliata)]: aggiunge gli esiti a stats.pos della scheda e (copia modificabile)."""
+    st = e['stats']
+    pos = dict(st['pos']) if isinstance(st.get('pos'), dict) else {}
+    moves = line.get('moves') or []
+    for i, miss in outcomes:
+        if not (0 <= i < len(moves)):
+            continue
+        uci = moves[i].get('uci')
+        old = pos.get(str(i))
+        bits = old[1] if isinstance(old, list) and len(old) == 2 and old[0] == uci and isinstance(old[1], str) else ''
+        pos[str(i)] = [uci, (bits + ('1' if miss else '0'))[-POS_KEEP:]]
+    st['pos'] = pos
+
+def _line_pos(e, line):
+    """{indice: esiti} validi di una linea (la mossa salvata e' ancora quella della linea)."""
+    pos = (e.get('stats') or {}).get('pos')
+    if not isinstance(pos, dict):
+        return {}
+    moves = line.get('moves') or []
+    out = {}
+    for k, val in pos.items():
+        try:
+            i = int(k)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= i < len(moves) and isinstance(val, list) and len(val) == 2 and val[0] == moves[i].get('uci') \
+                and isinstance(val[1], str) and val[1]:
+            out[i] = val[1]
+    return out
+
+def _drill_item(vid, v, ply):
+    """Una posizione da allenare: la linea vid fino a prima della mossa ply (tua). prev_fen/last = la mossa
+       dell'avversario che ci porta (animata), moves = le mosse giuste (tutte quelle del repertorio, stesso
+       colore e tutti i corsi, piu' quella della linea). None se la linea non arriva fin li'."""
+    moves = v.get('moves') or []
+    board = _board_for(v)
+    prev_fen, last = None, None
+    for i in range(min(ply, len(moves))):
+        try:
+            mv = chess.Move.from_uci(moves[i].get('uci') or '')
+        except ValueError:
+            return None
+        if mv and not board.is_legal(mv):
+            return None
+        prev_fen, last = board.fen(), moves[i].get('uci')
+        board.push(mv)
+    if ply >= len(moves):
+        return None
+    persp = v.get('perspective') or 'white'
+    idx = _build_index(None, persp)
+    key = _pos_key(board)
+    kids = idx['children'].get(key, {})
+    own = sorted((idx['reach'].get(key) or {}).get('owner_moves', ()))
+    good = [{'uci': u, 'san': kids[u]['san']} for u in own if u in kids]
+    mine = moves[ply].get('uci')
+    if not any(g['uci'] == mine for g in good):
+        try:
+            good.insert(0, {'uci': mine, 'san': board.san(chess.Move.from_uci(mine))})
+        except ValueError:
+            return None
+    else:   # quella della linea per prima: e' la freccia che si mostra se sbagli
+        good.sort(key=lambda g: g['uci'] != mine)
+    return {'id': vid, 'ply': ply, 'fen': board.fen(), 'prev_fen': prev_fen, 'last': last, 'moves': good,
+            'title': v.get('title', ''), 'course': v.get('course', ''), 'chapter': v.get('chapter', ''),
+            'perspective': persp, 'lines': len((idx['reach'].get(key) or {}).get('by_var', ())) or 1}
+
+def weak_positions(scope=None, perspective=None, limit=10):
+    """Le posizioni dove sbagli di piu': esiti di tutte le linee sommati per posizione (stesso colore).
+       Punteggio errori / (esiti + 2), come le linee piu' difficili; contano solo le posizioni con errori."""
+    lines, prog = lines_view(), progress_view()
+    agg = {}
+    for vid, e in prog.items():
+        v = lines.get(vid)
+        if not isinstance(v, dict) or not isinstance(e, dict) or e.get('paused') or not in_scope(v, scope):
+            continue
+        persp = v.get('perspective') or 'white'
+        if perspective and persp != perspective:
+            continue
+        pos = _line_pos(e, v)
+        if not pos or not any('1' in b for b in pos.values()):
+            continue
+        board, last = _board_for(v), max(pos)
+        for i, m in enumerate(v.get('moves') or []):
+            if i > last:
+                break
+            if i in pos:
+                bits = pos[i]
+                a = agg.setdefault((_pos_key(board), persp), {'n': 0, 'errors': 0, 'best': (-1, None, None)})
+                a['n'] += len(bits)
+                a['errors'] += bits.count('1')
+                if bits.count('1') > a['best'][0]:
+                    a['best'] = (bits.count('1'), vid, i)   # la linea dove sbagli di piu' fa da esempio
+            try:
+                mv = chess.Move.from_uci(m.get('uci') or '')
+                if mv and not board.is_legal(mv):
+                    break
+                board.push(mv)
+            except ValueError:
+                break
+    ranked = sorted((a for a in agg.values() if a['errors']),
+                    key=lambda a: (-a['errors'] / (a['n'] + 2), -a['errors']))
+    out = []
+    for a in ranked[:limit]:
+        _, vid, ply = a['best']
+        item = _drill_item(vid, lines[vid], ply)
+        if item:
+            item.update(errors=a['errors'], n=a['n'], rate=round(100 * a['errors'] / a['n']))
+            out.append(item)
+    return out
+
+@app.route('/api/weak', methods=['GET'])
+def api_weak():
+    persp = request.args.get('perspective')
+    limit = request.args.get('limit', type=int) or 10
+    return jsonify({'items': weak_positions(course_scope(request.args.get('course'), request.args.get('group')),
+                                            persp if persp in ('white', 'black') else None, max(1, min(limit, 50)))})
+
+@app.route('/api/drill/result', methods=['POST'])
+@locked
+def drill_result():
+    """Esito di una posizione allenata da sola (punti deboli, bivi): entra nella mappa dei punti deboli
+       della linea, la cadenza della linea non cambia."""
+    req = request.get_json(silent=True) or {}
+    vid, ply, ok = req.get('id'), _int_field(req.get('ply')), req.get('ok')
+    line = lines_view().get(vid) if isinstance(vid, str) else None
+    if not isinstance(line, dict) or ply is None or not isinstance(ok, bool) or ply not in user_plies(line):
+        return jsonify({'success': False, 'error': tr("Dati di valutazione non validi.")}), 400
+    prog = load_progress()
+    prog[vid] = e = _entry(prog, vid)
+    record_positions(e, line, [(ply, not ok)])
+    save_progress(prog)
+    return jsonify({'success': True})
 
 @app.route('/api/review_now', methods=['POST'])
 @locked
