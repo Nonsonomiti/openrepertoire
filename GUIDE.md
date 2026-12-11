@@ -108,6 +108,8 @@ The line then leaves the "to learn" list and comes back in **Review** when it's 
 
 **Pausing.** A paused line is out of review: no due dates, badge or random review until you resume it. Its schedule and statistics stay. Pause it with the **Pause** button while reviewing it, or with the pause icon on its row in Repertoire, which also resumes it.
 
+**Moves from another line.** If in review you play a move your repertoire has from that position but in another line (or in an author's branch), it isn't a mistake: the app tells you and asks you to try again.
+
 **Skipping what you know.** In Repertoire → Appearance you can turn on "In review, skip the opening you already played correctly today". Lines sharing their first moves then start where they differ.
 
 ## 5. Managing your repertoire
@@ -130,7 +132,7 @@ Once at least one group exists, an **active group** menu appears at the top next
 
 **Create / edit → New line** opens the editor. Play the moves on the board, then give a title, course, chapter and colour. Typing a new course or chapter name creates it. "Set up position" lets you start from any position by dragging pieces and setting the side to move, castling and en passant.
 
-**Find position** tells you which lines reach a position: paste a FEN or use the one on the board.
+**Find position** tells you which lines reach a position: paste a FEN or use the one on the board. The side to move counts (with only the piece placement both sides match), castling and en passant don't.
 
 **Export / backup** downloads your lines as PGN: everything, one course, one chapter, or lines you tick by hand. Options:
 

@@ -1599,46 +1599,86 @@ def _chapter_group_moved(course, old, new):
 
 @app.route('/api/search_position', methods=['POST'])
 def search_position():
+    """M5: le linee che passano per una posizione, dall'indice ad albero (in cache) invece di rigiocare
+       ogni linea a ogni ricerca. Conta pezzi + tratto: arrocchi ed en passant del FEN incollato si ignorano
+       (un FEN da un altro sito li scrive spesso diversi). Con la sola disposizione dei pezzi (niente tratto)
+       valgono entrambi i lati."""
     req = request.get_json(silent=True) or {}
     fen = (req.get('fen') or '').strip()
-    scope = course_scope(req.get('course'), req.get('group'))
     if not fen:
         return jsonify({"matches": []})
-    target = fen.split(' ')[0]   # solo disposizione pezzi
-
-    data = lines_view()
-    matches = []
-    for vid, v in data.items():
-        if not in_scope(v, scope):
-            continue
-        try:
-            board = chess.Board(v['startFen']) if v.get('startFen') else chess.Board()
-        except Exception:
-            board = chess.Board()
-
-        found_idx = None
-        if board.fen().split(' ')[0] == target:
-            found_idx = 0
-        else:
-            for i, m in enumerate(v.get('moves', [])):
-                try:
-                    board.push_uci(m['uci'])
-                except Exception:
-                    break
-                if board.fen().split(' ')[0] == target:
-                    found_idx = i + 1
-                    break
-
-        if found_idx is not None:
-            matches.append({
-                'id': vid,
-                'title': v.get('title', ''),
-                'course': v.get('course', ''),
-                'chapter': v.get('chapter', ''),
-                'moveIndex': found_idx
-            })
-
+    parts = fen.split()
+    turns = (parts[1],) if len(parts) > 1 and parts[1] in ('w', 'b') else ('w', 'b')
+    try:
+        boards = [chess.Board(parts[0] + ' ' + t + ' - - 0 1') for t in turns]
+    except ValueError:
+        return jsonify({"matches": [], "error": tr("FEN non valido.")})
+    idx = _build_index(course_scope(req.get('course'), req.get('group')))
+    by_pieces = idx.get('by_pieces')
+    if by_pieces is None:   # pezzi + tratto -> chiavi complete; costruito alla prima ricerca, poi resta con l'indice
+        by_pieces = {}
+        for k in idx['reach']:
+            by_pieces.setdefault(k[:9], []).append(k)
+        for k in idx['ends']:
+            by_pieces.setdefault(k[:9], []).append(k)
+        idx['by_pieces'] = by_pieces
+    data = idx['data']
+    hits = {}   # vid -> prima mossa (ply) a cui la linea raggiunge la posizione
+    for b in boards:
+        for k in by_pieces.get(_pos_key(b)[:9], ()):
+            for vid, ply in (idx['reach'].get(k) or {}).get('by_var', {}).items():
+                if ply < hits.get(vid, ply + 1):
+                    hits[vid] = ply
+            for vid in idx['ends'].get(k, ()):
+                if vid not in hits:   # la posizione finale: dopo l'ultima mossa
+                    hits[vid] = len(data.get(vid, {}).get('moves') or [])
+    matches = [{'id': vid, 'title': v.get('title', ''), 'course': v.get('course', ''),
+                'chapter': v.get('chapter', ''), 'moveIndex': hits[vid]}
+               for vid, v in data.items() if vid in hits]
     return jsonify({"matches": matches})
+
+@app.route('/api/rep_alternatives', methods=['POST'])
+def rep_alternatives():
+    """M6: per ogni mossa dell'utente di una linea, le ALTRE mosse che il repertorio (stesso colore, tutti
+       i corsi) gioca da quella posizione, trasposizioni comprese, piu' i rami dell'autore (moves[].alts).
+       Nel ripasso giocarne una non e' un errore: si chiede di riprovare. {ply: [{uci, san}]}"""
+    req = request.get_json(silent=True) or {}
+    v = lines_view().get(req.get('id') or '')
+    if not v:
+        return jsonify({'alts': {}})
+    persp = v.get('perspective') or 'white'
+    idx = _build_index(None, persp)
+    board = _board_for(v)
+    own = chess.WHITE if persp == 'white' else chess.BLACK
+    out = {}
+    for i, m in enumerate(v.get('moves') or []):
+        uci = m.get('uci')
+        try:
+            mv = chess.Move.from_uci(uci)
+            if not board.is_legal(mv):
+                break
+        except (ValueError, TypeError):
+            break
+        if board.turn == own:
+            k = _pos_key(board)
+            kids = idx['children'].get(k, {})
+            found = {}
+            for u in (idx['reach'].get(k) or {}).get('owner_moves', ()):
+                if u != uci and u in kids:
+                    found[u] = kids[u]['san']
+            for branch in m.get('alts') or []:
+                if not branch:
+                    continue
+                try:
+                    a = board.parse_san(branch[0])
+                except ValueError:
+                    continue
+                if a.uci() != uci:
+                    found.setdefault(a.uci(), board.san(a))
+            if found:
+                out[i] = [{'uci': u, 'san': s} for u, s in sorted(found.items(), key=lambda x: x[1])]
+        board.push(mv)
+    return jsonify({'alts': out})
 
 # ===== B1/B2: indice ad albero delle posizioni (trie) + trasposizioni, con cache per linee e filtro =====
 _index_cache = [(None, {})]   # [(linee, {filtro: indice})]: sostituita in un colpo, ogni indice resta con le sue linee
