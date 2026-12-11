@@ -162,6 +162,16 @@ Accanto a ogni deviazione e uscita c'è la percentuale di punti che fai in quell
 
 Sulla scacchiera scorri cosa hai giocato da ogni posizione, con i risultati.
 
+**Dalle partite al repertorio.** Quello che giochi davvero diventa repertorio con un clic, sempre e solo quando lo decidi tu:
+
+- Nell'albero, quando tocca a te, accanto alle tue mosse fuori repertorio c'è un **+**: aggiunge la linea (dalla posizione iniziale fino a quella mossa) nel corso scritto in "Con + la linea va nel corso", lo stesso di Costruisci ("Il mio repertorio" di base). Se allunga una linea di quel corso la sostituisce invece di lasciare un doppione; se c'è già, te lo dice.
+- In **Dove l'avversario è uscito dal repertorio** vedi come hai risposto tu, con i punti; "Aggiungi" salva la risposta che giochi più spesso, "Prepara" apre l'editor come prima.
+- **Le tue deviazioni che funzionano**: mosse fuori repertorio giocate almeno 3 volte con cui fai almeno il 50% dei punti e 10 punti percentuali in più della mossa preparata dalla stessa posizione (60% se la mossa preparata non l'hai mai giocata). È solo una segnalazione: "Aggiungi" la mette nel repertorio.
+- **Il primo errore dopo la teoria** (solo Lichess): nelle partite analizzate dal computer su Lichess, il primo errore o svarione tuo nelle prime 8 mosse dopo la fine della preparazione, con la mossa migliore e la valutazione prima e dopo. "Aggiungi" mette nel repertorio la mossa migliore. Contano solo le partite che hai fatto analizzare su Lichess (Chess.com non dà le analisi). Se le fai analizzare dopo averle scaricate, "completa le analisi" le riprende.
+- **Valutazione del motore**: quando tocca a te, accanto alle mosse dell'albero compare la valutazione di Stockfish dal cloud di Lichess (le prime 5 mosse, quando la posizione è nel cloud). Si spegne con la casella sotto l'albero.
+
+Nelle linee aggiunte non finisce nessun commento: solo le mosse.
+
 Il primo download prende le ultime partite (100, 300, 1000 o 3000). Dopo, Scarica prende solo le partite nuove. "più vecchie", accanto all'account, aggiunge partite precedenti alla più vecchia che hai; quando le hai tutte compare "tutte". Il download continua in background: vedi quante partite sono arrivate e puoi annullarlo, e le partite già arrivate restano salvate. "aggiorna" scarica le nuove di un account, "Aggiorna tutti" quelle di tutti. Con "Aggiorna da solo quando apri questa sezione" (attiva di serie) le partite nuove arrivano da sole, al massimo una volta ogni 15 minuti.
 
 **Avversario.** Scrivi il nome utente di chi stai per affrontare e il tuo colore. L'app scarica le sue partite pubbliche ("riscarica" aggiunge solo quelle nuove) e ti dice cosa gioca, dove esce dal tuo repertorio e quali tue linee contano contro di lui. Accanto a ogni sua uscita c'è la percentuale di punti che fa lui in quelle partite. Gli stessi filtri di cadenza, periodo e "Solo valutate" si applicano anche qui. "Ripassa queste linee" avvia una sessione solo con quelle.

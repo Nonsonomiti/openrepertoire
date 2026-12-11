@@ -1413,13 +1413,17 @@ def validate_fen():
 # ===== B4: creazione/modifica variante dall'editor (unico endpoint di scrittura mosse) =====
 @app.route('/api/save_variation', methods=['POST'])
 def save_variation():
-    req = request.get_json(silent=True) or {}
+    out, code = _save_line(request.get_json(silent=True) or {})
+    return jsonify(out), code
+
+def _save_line(req):
+    """Crea o modifica una variante (editor, Costruisci, Partite) -> (risposta, status HTTP)."""
     title = (req.get('title') or '').strip()
     if not title:
-        return jsonify({"success": False, "error": tr("Titolo mancante.")}), 400
+        return {"success": False, "error": tr("Titolo mancante.")}, 400
     moves_in = req.get('moves')
     if not isinstance(moves_in, list) or not moves_in:
-        return jsonify({"success": False, "error": tr("Nessuna mossa.")}), 400
+        return {"success": False, "error": tr("Nessuna mossa.")}, 400
 
     course = (req.get('course') or 'Varie').strip() or 'Varie'
     chapter = (req.get('chapter') or '').strip() or derive_chapter(title)
@@ -1432,9 +1436,9 @@ def save_variation():
     try:
         board = chess.Board(start_fen) if start_fen else chess.Board()
     except Exception:
-        return jsonify({"success": False, "error": tr("FEN di partenza non valido.")}), 400
+        return {"success": False, "error": tr("FEN di partenza non valido.")}, 400
     if start_fen and not board.is_valid():
-        return jsonify({"success": False, "error": tr("Posizione di partenza illegale.")}), 400
+        return {"success": False, "error": tr("Posizione di partenza illegale.")}, 400
 
     moves_data = []
     for i, m in enumerate(moves_in):
@@ -1442,9 +1446,9 @@ def save_variation():
         try:
             mv = chess.Move.from_uci(uci)
         except Exception:
-            return jsonify({"success": False, "error": tr("Mossa %d non valida (%s).") % (i + 1, uci)}), 400
+            return {"success": False, "error": tr("Mossa %d non valida (%s).") % (i + 1, uci)}, 400
         if mv and mv not in board.legal_moves:   # mv falso = mossa nulla "--" dei corsi: ammessa
-            return jsonify({"success": False, "error": tr("Mossa %d illegale (%s).") % (i + 1, uci)}), 400
+            return {"success": False, "error": tr("Mossa %d illegale (%s).") % (i + 1, uci)}, 400
         comment = (m.get('comment') if isinstance(m, dict) else '') or ''
         moves_data.append({"uci": uci, "san": board.san(mv), "comment": comment})
         board.push(mv)
@@ -1474,8 +1478,8 @@ def save_variation():
 
     # Re-keying: l'identità (var_id) dipende da startFen+mosse. Collisione con ALTRA variante -> rifiuta.
     if new_id in data and new_id != old_id:
-        return jsonify({"success": False, "error": tr("Esiste già una variante con questa identica sequenza di mosse."),
-                        "existingId": new_id}), 409
+        return {"success": False, "error": tr("Esiste già una variante con questa identica sequenza di mosse."),
+                "existingId": new_id}, 409
 
     if editing:
         old = data[old_id]
@@ -1495,8 +1499,8 @@ def save_variation():
     if editing and old.get('paused'):
         data[new_id]['paused'] = True
     save_data(data)
-    return jsonify({"success": True, "id": new_id, "rekeyed": bool(editing and new_id != old_id and not extended),
-                    "extended": extended})
+    return {"success": True, "id": new_id, "rekeyed": bool(editing and new_id != old_id and not extended),
+            "extended": extended}, 200
 
 # ===== Export PGN (backup / condivisione): ricostruisce il PGN da moves+comment =====
 @app.route('/api/export', methods=['GET'])
@@ -1663,7 +1667,7 @@ def _lichess_record(g, user):
     if not ucis:
         return None
     winner = g.get('winner')
-    return {'site': 'lichess', 'id': g.get('id'), 'url': 'https://lichess.org/%s%s' % (g.get('id'), '/black' if color == 'black' else ''),
+    rec = {'site': 'lichess', 'id': g.get('id'), 'url': 'https://lichess.org/%s%s' % (g.get('id'), '/black' if color == 'black' else ''),
             'user': me, 'color': color,
             'opp': (opp.get('user') or {}).get('name') or ('Stockfish %s' % opp['aiLevel'] if opp.get('aiLevel') else '?'),
             'rating': (players.get(color) or {}).get('rating'), 'opp_rating': opp.get('rating'),
@@ -1671,6 +1675,38 @@ def _lichess_record(g, user):
             'speed': g.get('speed') or '', 'rated': bool(g.get('rated')), 'ts': g.get('createdAt') or 0,
             'opening': (g.get('opening') or {}).get('name') or '',
             'uci': ' '.join(ucis), 'san': ' '.join(sans)}
+    an = _lichess_analysis(g.get('analysis'), len(ucis), color)
+    if an is not None:
+        rec['an'] = an
+    return rec
+
+AN_KINDS = {'Mistake': 'm', 'Blunder': 'b'}   # le imprecisioni non contano: "dove hai sbagliato davvero"
+
+def _an_cp(e):
+    """Valutazione Lichess (centipedoni, punto di vista del Bianco) limitata a +-1000; un matto = +-1000."""
+    if not isinstance(e, dict):
+        return None
+    if isinstance(e.get('eval'), int):
+        return max(-1000, min(1000, e['eval']))
+    if isinstance(e.get('mate'), int) and e['mate']:
+        return 1000 if e['mate'] > 0 else -1000
+    return None
+
+def _lichess_analysis(analysis, plies, color):
+    """L'analisi del computer di una partita Lichess (campo `analysis` dell'export con evals=true: un
+       elemento per semimossa, la valutazione DOPO la mossa; `best` e `judgment` solo sulle mosse
+       sbagliate) -> errori e svarioni delle MIE mosse nelle semimosse salvate:
+       [[semimossa, 'm'|'b', mossa migliore UCI, valutazione prima, valutazione dopo]].
+       None = partita non analizzata; [] = analizzata e senza errori."""
+    if not isinstance(analysis, list) or not analysis:
+        return None
+    mine = 0 if color == 'white' else 1
+    out = []
+    for i, e in enumerate(analysis[:plies]):
+        kind = AN_KINDS.get(((e or {}).get('judgment') or {}).get('name'))
+        if kind and i % 2 == mine:
+            out.append([i, kind, e.get('best') or '', _an_cp(analysis[i - 1]) if i else 20, _an_cp(e)])
+    return out
 
 def _chesscom_record(g, user):
     """Partita dell'archivio mensile Chess.com -> stesso record di _lichess_record."""
@@ -1783,11 +1819,14 @@ def _tick(job, n):
         if job.get('cancel'):
             raise Cancelled()
 
-def fetch_lichess_games(user, max_games, since=None, until=None, job=None):
+def fetch_lichess_games(user, max_games, since=None, until=None, job=None, analysed=False):
     """Partite di un utente Lichess, dalla piu' recente. Sono pubbliche: il token, se c'e', alza solo il
        limite di velocita'. since/until (ms, esclusi) = solo le piu' nuove / solo le piu' vecchie.
-       Ritorna (record, errore)."""
-    params = {'max': max_games, 'moves': 'true', 'opening': 'true', 'clocks': 'false', 'evals': 'false'}
+       evals: l'analisi del computer, solo per le partite analizzate su Lichess (le altre non ce l'hanno);
+       analysed=True: solo quelle. Ritorna (record, errore)."""
+    params = {'max': max_games, 'moves': 'true', 'opening': 'true', 'clocks': 'false', 'evals': 'true'}
+    if analysed:
+        params['analysed'] = 'true'
     if since:
         params['since'] = int(since) + 1
     if until:
@@ -1893,15 +1932,18 @@ def _game_brief(g):
     return {'url': g.get('url'), 'opp': g.get('opp'), 'opp_rating': g.get('opp_rating'), 'result': g.get('result'),
             'speed': g.get('speed'), 'date': datetime.fromtimestamp(g['ts'] / 1000).strftime('%Y-%m-%d') if g.get('ts') else ''}
 
-def _follow(ucis, idx, my_white):
+def _follow(ucis, idx, my_white, keys=None):
     """Segue una partita (mosse UCI dalla posizione iniziale) nell'albero del repertorio.
        -> (esito, ply, chiave, board): 'end' = restando nel repertorio la preparazione e' finita (o la
        partita); 'dev' = qui ho giocato io una mossa fuori repertorio; 'exit' = qui l'avversario ha
-       giocato una mossa che il repertorio non copre. board = la posizione a quel ply."""
+       giocato una mossa che il repertorio non copre. board = la posizione a quel ply.
+       keys (lista): ci finiscono le chiavi delle posizioni attraversate, keys[i] = prima della mossa i."""
     board = chess.Board()
     children = idx['children']
     for ply, u in enumerate(ucis):
         k = _pos_key(board)
+        if keys is not None:
+            keys.append(k)
         kids = [x for x in (children.get(k) or ()) if x != '0000']   # la mossa nulla chiude la linea
         if not kids:
             return 'end', ply, k, board
@@ -1933,12 +1975,14 @@ def _games_report(games, color):
     idx = _build_index(None, color)
     my_white = (color == 'white')
     devs, exits, depth, other, lines = {}, {}, [], {}, {}
+    mine_at, mistakes = {}, {}
     data = idx['data']
     tally = {'games': len(games), 'in_rep': 0, 'covered': 0, 'dev': 0, 'exit': 0,
-             'pts': sum(_points(g.get('result')) for g in games)}
+             'pts': sum(_points(g.get('result')) for g in games), 'analysed': 0, 'mistakes': 0}
     for g in sorted(games, key=lambda x: -(x.get('ts') or 0)):   # i campioni mostrati = i piu' recenti
         ucis, sans = g['uci'].split(), g['san'].split()
-        st, ply, k, board = _follow(ucis, idx, my_white)
+        keys = []
+        st, ply, k, board = _follow(ucis, idx, my_white, keys)
         pts = _points(g.get('result'))
         if st == 'end' and ply == 0:
             continue                       # mai entrata nel repertorio di questo colore
@@ -1948,6 +1992,11 @@ def _games_report(games, color):
             continue
         tally['in_rep'] += 1
         depth.append(ply)
+        _tally_my_moves(mine_at, idx, keys, ucis, sans, my_white, g, pts)
+        if 'an' in g and not (st == 'end' and k is None):   # finita dentro la preparazione: niente "dopo"
+            tally['analysed'] += 1
+            if _first_mistake(mistakes, g, ucis, sans, ply):
+                tally['mistakes'] += 1
         # la linea del repertorio giocata: quella che finisce nell'ultima posizione in repertorio,
         # altrimenti la piu' corta che ci passa
         lk = k if k is not None else _pos_key(board)
@@ -1980,6 +2029,11 @@ def _games_report(games, color):
             b['played'][lab] = b['played'].get(lab, 0) + 1
         else:
             b = _exit_bucket(exits, idx, k, ucis, sans, ply, board)
+            if ply + 1 < len(ucis):        # la tua risposta nella partita: da aggiungere con un clic
+                rp = b.setdefault('replies', {}).setdefault(ucis[ply + 1], {
+                    'uci': ucis[ply + 1], 'move': _move_label(ply + 1, sans[ply + 1]), 'count': 0, 'pts': 0.0})
+                rp['count'] += 1
+                rp['pts'] += pts
         b['count'] += 1
         b['pts'] = b.get('pts', 0.0) + pts
         if len(b['games']) < 5:
@@ -1989,6 +2043,8 @@ def _games_report(games, color):
         _score_fields(b)
     for b in exits.values():
         _score_fields(b)
+        b['replies'] = [_score_fields(rp) for rp in sorted((b.get('replies') or {}).values(),
+                                                           key=lambda x: (-x['count'], -x['pts']))[:3]]
     for ln in lines.values():
         _score_fields(ln)
     tally['avg_ply'] = round(sum(depth) / len(depth), 1) if depth else 0
@@ -1996,7 +2052,97 @@ def _games_report(games, color):
     # liste complete: l'ordinamento (frequenza o punti persi) e il taglio li fa _report_view
     return {'tally': tally, 'devs': list(devs.values()), 'exits': list(exits.values()),
             'lines': sorted(lines.values(), key=lambda x: (-x['games'], x['title']))[:60],
-            'other': [{'move': m, 'count': n} for m, n in sorted(other.items(), key=lambda kv: -kv[1])]}
+            'other': [{'move': m, 'count': n} for m, n in sorted(other.items(), key=lambda kv: -kv[1])],
+            'good_devs': _good_devs(mine_at, idx),
+            'mistakes': sorted(mistakes.values(), key=lambda b: (-b['count'], -b['drop'], b['ply']))[:40]}
+
+# ----- Dalle partite al repertorio: deviazioni che rendono, primo errore dopo la teoria -----
+GOOD_DEV_MIN = 3        # partite minime con la tua mossa fuori repertorio prima di proporla
+GOOD_DEV_MARGIN = 10    # punti percentuali in piu' della mossa del repertorio, dalla stessa posizione
+MISTAKE_WINDOW = 16     # semimosse dopo la fine della preparazione in cui si cerca il primo errore
+
+def _tally_my_moves(mine_at, idx, keys, ucis, sans, my_white, g, pts):
+    """Per ogni posizione del repertorio in cui toccava a me: quale mossa ho giocato e con che risultato
+       (mossa del repertorio o no). Serve a confrontare una deviazione con la linea "ufficiale"."""
+    children = idx['children']
+    for i, k in enumerate(keys):
+        if i >= len(ucis) or (i % 2 == 0) != my_white:
+            continue
+        kids = [x for x in (children.get(k) or ()) if x != '0000']
+        if not kids:
+            continue
+        pos = mine_at.get(k)
+        if pos is None:
+            pos = mine_at[k] = {'ply': i, 'path': ucis[:i], 'moves': {}}
+        m = pos['moves'].get(ucis[i])
+        if m is None:
+            m = pos['moves'][ucis[i]] = {'uci': ucis[i], 'move': _move_label(i, sans[i]), 'count': 0, 'pts': 0.0,
+                                         'games': []}
+        m['count'] += 1
+        m['pts'] += pts
+        if ucis[i] not in kids and len(m['games']) < 5:
+            m['games'].append(_game_brief(g))
+
+def _good_devs(mine_at, idx):
+    """Le tue mosse fuori repertorio giocate almeno GOOD_DEV_MIN volte che fanno almeno il 50% e
+       GOOD_DEV_MARGIN punti percentuali in piu' della mossa del repertorio (60% se quella non l'hai mai
+       giocata): candidate da aggiungere. Solo una segnalazione, il repertorio non cambia."""
+    out = []
+    for k, pos in mine_at.items():
+        kids = {u: c for u, c in (idx['children'].get(k) or {}).items() if u != '0000'}
+        rep = [m for u, m in pos['moves'].items() if u in kids]
+        rep_n = sum(m['count'] for m in rep)
+        rep_score = 100 * sum(m['pts'] for m in rep) / rep_n if rep_n else None
+        for u, m in pos['moves'].items():
+            if u in kids or m['count'] < GOOD_DEV_MIN:
+                continue
+            score = 100 * m['pts'] / m['count']
+            if score < (60 if rep_score is None else max(50, rep_score + GOOD_DEV_MARGIN)):
+                continue
+            board = chess.Board()
+            for x in pos['path']:
+                board.push_uci(x)
+            ply = pos['ply']
+            out.append({'ply': ply, 'path': pos['path'], 'fen': board.fen(), 'uci': u, 'move': m['move'],
+                        'count': m['count'], 'score': round(score), 'games': m['games'],
+                        'gain': round(m['count'] * (score - (50 if rep_score is None else rep_score)) / 100, 1),
+                        'rep_count': rep_n, 'rep_score': None if rep_score is None else round(rep_score),
+                        'expected': [_move_label(ply, c['san']) for c in kids.values()]})
+    return sorted(out, key=lambda x: (-x['gain'], -x['count'], x['ply']))[:20]
+
+def _first_mistake(mistakes, g, ucis, sans, left):
+    """Il primo errore o svarione (analisi Lichess) delle tue mosse entro MISTAKE_WINDOW semimosse da
+       `left`, dove la partita e' uscita dalla preparazione; raggruppato per (posizione, mossa).
+       -> True se c'e'."""
+    a = next((x for x in g.get('an') or () if left <= x[0] < left + MISTAKE_WINDOW and x[0] < len(ucis)), None)
+    if a is None:
+        return False
+    ply, kind, best, before, after = (list(a) + [None] * 5)[:5]
+    board = chess.Board()
+    for x in ucis[:ply]:
+        board.push_uci(x)
+    key = (_pos_key(board), ucis[ply])
+    b = mistakes.get(key)
+    if b is None:
+        best_lab, best_uci = '', ''
+        try:
+            mv = chess.Move.from_uci(best) if best else None
+            if mv and mv in board.legal_moves:
+                best_lab, best_uci = _move_label(ply, board.san(mv)), best
+        except ValueError:
+            pass
+        b = mistakes[key] = {'ply': ply, 'path': ucis[:ply], 'fen': board.fen(), 'uci': ucis[ply],
+                             'move': _move_label(ply, sans[ply]), 'best': best_lab, 'best_uci': best_uci,
+                             'theory': ucis[:left], 'after': (ply - left) // 2 + 1,
+                             'before': before, 'after_eval': after, 'count': 0, 'blunders': 0,
+                             'drop': 0, 'games': []}
+    b['count'] += 1
+    b['blunders'] += kind == 'b'
+    if isinstance(before, int) and isinstance(after, int):   # quanto hai perso, dal tuo punto di vista
+        b['drop'] = max(b['drop'], (before - after) * (1 if g.get('color') == 'white' else -1))
+    if len(b['games']) < 5:
+        b['games'].append(_game_brief(g))
+    return True
 
 def _report_view(r, sort):
     """Ordina e taglia deviazioni e uscite: 'freq' = le piu' frequenti, 'loss' = dove perdi piu' punti."""
@@ -2201,6 +2347,8 @@ def _sync_account(site, user, n, mode, job=None):
        mode 'new' (di serie): solo quelle dopo l'ultima scaricata; al primo download le ultime n.
        mode 'older': n partite prima della piu' vecchia gia' scaricata.
        mode 'full': le ultime n, come prima (doppioni scartati).
+       mode 'analysed' (solo Lichess): le ultime n partite analizzate dal computer, per completare
+       l'analisi di quelle gia' scaricate (fatta analizzare dopo il download); non ne aggiunge.
        last_ts (da dove riparte 'new') avanza solo se il download e' arrivato fino in fondo: se si
        interrompe (errore, annullato, troppe partite) il prossimo aggiornamento riprende il buco."""
     key = site + ':' + user.lower()
@@ -2210,20 +2358,31 @@ def _sync_account(site, user, n, mode, job=None):
         until = acc['first_ts']
     elif mode == 'new' and acc.get('last_ts'):
         since, n = acc['last_ts'], SYNC_NEW_CAP
-    recs, err = FETCHERS[site](user, n, since=since, until=until, job=job)
+    if mode == 'analysed':
+        recs, err = FETCHERS[site](user, n, job=job, analysed=True)
+    else:
+        recs, err = FETCHERS[site](user, n, since=since, until=until, job=job)
     if err and not recs:
         return {'success': False, 'error': err}
     with _games_lock:
         gd = load_games()
-        added = 0
+        added = updated = 0
         for r in recs:
             gid = site + ':' + r['id']
             old_g = gd['games'].get(gid)
             if old_g is None:
-                gd['games'][gid] = r
-                added += 1
-            elif 'rated' not in old_g and 'rated' in r:   # scaricata prima che si salvasse: si completa
+                if mode != 'analysed':   # nessun buco tra first_ts e last_ts: le nuove solo dai download normali
+                    gd['games'][gid] = r
+                    added += 1
+                continue
+            if 'rated' not in old_g and 'rated' in r:   # scaricata prima che si salvasse: si completa
                 old_g['rated'] = r['rated']
+            if 'an' in r and old_g.get('an') != r['an']:   # analizzata su Lichess dopo il download
+                old_g['an'] = r['an']
+                updated += 1
+        if mode == 'analysed':
+            save_games(gd)
+            return {'success': True, 'added': 0, 'updated': updated, 'count': len(recs), 'error': err}
         mine = [g['ts'] for g in gd['games'].values() if g['site'] == site and g['user'] == user.lower()]
         old = gd['accounts'].get(key) or {}
         complete = not err and len(recs) < n
@@ -2238,7 +2397,7 @@ def _sync_account(site, user, n, mode, job=None):
                'synced': datetime.now().isoformat(timespec='seconds')}
         gd['accounts'][key] = new
         save_games(gd)
-    return {'success': True, 'added': added, 'count': len(mine), 'all': new['all'], 'error': err}
+    return {'success': True, 'added': added, 'updated': updated, 'count': len(mine), 'all': new['all'], 'error': err}
 
 @app.route('/api/games/sync', methods=['POST'])
 def games_sync():
@@ -2250,7 +2409,7 @@ def games_sync():
         return jsonify({'success': False, 'error': tr('Nome utente non valido.')}), 400
     site, user, n = args
     mode = req.get('mode') or ('full' if req.get('full') else 'new')
-    if mode not in ('new', 'older', 'full'):
+    if mode not in ('new', 'older', 'full', 'analysed') or (mode == 'analysed' and site != 'lichess'):
         mode = 'new'
     job = _start_job('sync', site + ':' + user.lower(), lambda j: _sync_account(site, user, n, mode, j))
     return jsonify({'success': True, 'job': _job_view(job)})
@@ -2289,6 +2448,65 @@ def games_tree():
     path = req.get('path') if isinstance(req.get('path'), list) else []
     ckey = ('mine', _file_sig(GAMES_FILE), color, accounts, _filter_key(f))
     return jsonify(_games_tree(lambda: _games_of(load_games(), color, accounts, f)[0], path, color, ckey))
+
+def _tail_label(sans):   # le ultime due mosse col numero, come pxTail: "5.Nf3 Nc6" / "5...Nc6 6.O-O"
+    out = []
+    for i in range(max(0, len(sans) - 2), len(sans)):
+        out.append(_move_label(i, sans[i]) if (i % 2 == 0 or not out) else sans[i])
+    return ' '.join(out)
+
+@app.route('/api/games/add_line', methods=['POST'])
+def games_add_line():
+    """Dalle tue partite al repertorio con un clic: la linea `path` (dalla posizione iniziale, l'ultima
+       mossa e' tua) finisce nel corso scelto, come in Costruisci (extend: allunga una linea dello
+       stesso corso invece di lasciarla come doppione). Titolo e capitolo vengono dall'apertura delle
+       partite e dal repertorio; nelle mosse nessun commento."""
+    req = request.get_json(silent=True) or {}
+    color = _color_arg(req.get('color'))
+    path = req.get('path') if isinstance(req.get('path'), list) else []
+    course = (req.get('course') or '').strip()[:120] or 'Il mio repertorio'
+    board, sans = chess.Board(), []
+    for u in path:
+        try:
+            mv = chess.Move.from_uci(u if isinstance(u, str) else '')
+        except ValueError:
+            mv = None
+        if not mv or mv not in board.legal_moves:
+            return jsonify({'success': False, 'error': tr('Dati non validi.')}), 400
+        sans.append(board.san(mv))
+        board.push(mv)
+    if not path or (len(path) % 2 == 1) != (color == 'white'):   # la linea finisce con una tua mossa
+        return jsonify({'success': False, 'error': tr('Dati non validi.')}), 400
+    # apertura: il nome piu' frequente tra le tue partite che passano di qui
+    prefix, names = ' '.join(path), {}
+    for g in load_games()['games'].values():
+        if g.get('color') == color and g.get('opening') and (g['uci'] + ' ').startswith(prefix + ' '):
+            names[g['opening']] = names.get(g['opening'], 0) + 1
+    opening = max(names, key=names.get) if names else ''
+    # capitolo: quello della linea del repertorio da cui esci (il suo corso, se finisce in un altro corso)
+    # (un'altra prima mossa = un'altra apertura: niente capitolo dal repertorio)
+    idx, b2, last = _build_index(None, color), chess.Board(), None
+    for i, u in enumerate(path):
+        k = _pos_key(b2)
+        if u not in (idx['children'].get(k) or {}):
+            last = k if (i and idx['children'].get(k)) else last
+            break
+        last = k
+        b2.push_uci(u)
+    chapter = ''
+    vids = _lines_through(idx, last, 1) if last is not None else []
+    if vids:
+        v = idx['data'].get(vids[0], {})
+        chapter = v.get('chapter', '') if (v.get('course') or 'Varie') == course else v.get('course', '')
+    chapter = chapter or _opening_family(opening) or 'Generale'
+    out, code = _save_line({'title': (opening or 'Linea') + ' · ' + _tail_label(sans), 'course': course,
+                            'chapter': chapter, 'perspective': color, 'extend': True,
+                            'moves': [{'uci': u, 'comment': ''} for u in path]})
+    if code == 409:   # c'e' gia', identica: per chi la aggiunge da qui non e' un errore
+        out = {'success': True, 'id': out.get('existingId'), 'existing': True}
+        code = 200
+    out['course'] = course
+    return jsonify(out), code
 
 OPP_CAP = 3000   # partite tenute per avversario (le piu' recenti)
 
