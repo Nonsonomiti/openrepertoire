@@ -198,7 +198,23 @@ const I18N_EN = /*DICT*/{
 "Bivi":"Branch points",
 "Nessun bivio: servono linee imparate dove l'avversario ha più risposte.":"No branch points: you need learned lines where the opponent has more than one reply.",
 "Allena i bivi":"Drill branch points",
-"Solo le posizioni dove l'avversario ha più risposte nel tuo repertorio: giochi la tua mossa":"Only the positions where the opponent has several replies in your repertoire: you play your move"
+"Solo le posizioni dove l'avversario ha più risposte nel tuo repertorio: giochi la tua mossa":"Only the positions where the opponent has several replies in your repertoire: you play your move",
+"Distribuisci":"Spread out",
+"Nessuna linea imparata da distribuire.":"No learned lines to spread out.",
+"Ogni linea imparata di":"Every learned line of",
+"Prepara il torneo":"Prepare a tournament",
+"Prepara il torneo col corso":"Prepare a tournament with the course",
+"Prepara il torneo: le linee del corso distribuite sui giorni che mancano":"Prepare a tournament: the course's lines spread over the days left",
+"Prepara il torneo: le linee del gruppo distribuite sui giorni che mancano":"Prepare a tournament: the group's lines spread over the days left",
+"Quando giochi?":"When do you play?",
+"Scadenze ripristinate.":"Due dates restored.",
+"al giorno":"a day",
+"circa":"about",
+"già in tempo":"already on time",
+"linea":"line",
+"linea non ancora imparata resta in Impara":"line not learned yet stays in Learn",
+"linee non ancora imparate restano in Impara":"lines not learned yet stay in Learn",
+"viene ripassata almeno una volta prima, lo stesso numero di linee al giorno. Il giorno del torneo resta libero.":"is reviewed at least once before then, the same number of lines each day. The tournament day stays free."
 }/*END*/;
 function tr(s) {
     return (I18N_LANG === 'en' && Object.prototype.hasOwnProperty.call(I18N_EN, s)) ? I18N_EN[s] : s;
