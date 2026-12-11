@@ -14,9 +14,13 @@ Download the app for your system from the [releases page](https://github.com/Non
 
 From source / dal codice: run `MacOS_start_app.command`, `Windows_start_app.bat` or/o `start.sh` (Python 3 required; flask and python-chess install themselves).
 
+## Tests / Test
+
+`pip install -r requirements.txt pytest`, then `python -m pytest tests` (PGN import/export and the spaced-repetition engine; each test uses a temporary data folder, your repertoire is never touched). / Ogni test usa una cartella dati temporanea, il tuo repertorio non viene toccato.
+
 ## Building packages / Costruire i pacchetti
 
-`pip install pyinstaller`, then `pyinstaller packaging/openrepertoire.spec` (output in `dist/`). On GitHub the `pacchetti` workflow builds and tests them on every push, and a `v*` tag attaches them to a release.
+`pip install pyinstaller`, then `pyinstaller packaging/openrepertoire.spec` (output in `dist/`). On GitHub the `pacchetti` workflow runs the tests first, then builds and tests the packages on every push, and a `v*` tag attaches them to a release. Pull requests run the tests only.
 
 ## Licence / Licenza
 

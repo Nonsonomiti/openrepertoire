@@ -1,19 +1,38 @@
 # Pacchetti dell'app senza Python da installare: Windows (.exe), macOS Apple Silicon e Intel (.app), Linux.
+# Prima girano i test (tests/, pytest): se falliscono non si costruisce niente.
 # Ogni push su main li costruisce e li prova (scaricabili dagli artefatti dell'esecuzione);
-# un tag v* (es. v1.0.0) li pubblica anche nella release di quel tag.
+# un tag v* (es. v1.0.0) li pubblica anche nella release di quel tag. Sulle pull request solo i test.
 name: pacchetti
 
 on:
   push:
     branches: [main]
     tags: ['v*']
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: write   # per allegare i pacchetti alla release
 
 jobs:
+  # Import/export PGN, motore SRS: stesse dipendenze (non bloccate) che finiscono nei pacchetti
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dipendenze
+        run: python -m pip install -r requirements.txt pytest
+      - name: Versioni
+        run: python -m pip list | grep -Ei '^(chess|flask) '
+      - name: Test
+        run: python -m pytest -v tests
+
   pacchetto:
+    needs: test
+    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
