@@ -18,9 +18,11 @@ From source / dal codice: run `MacOS_start_app.command`, `Windows_start_app.bat`
 
 `pip install -r requirements.txt pytest`, then `python -m pytest tests` (PGN import/export and the spaced-repetition engine; each test uses a temporary data folder, your repertoire is never touched). / Ogni test usa una cartella dati temporanea, il tuo repertorio non viene toccato.
 
+Browser smoke test / Prova nel browser: `pip install playwright`, `python -m playwright install chromium`, then `python -m pytest tests/e2e` (loads the sample course and plays Learn → Consolidate → Review with the mouse; skipped when Playwright is not installed).
+
 ## Building packages / Costruire i pacchetti
 
-`pip install pyinstaller`, then `pyinstaller packaging/openrepertoire.spec` (output in `dist/`). On GitHub the `pacchetti` workflow runs the tests first, then builds and tests the packages on every push, and a `v*` tag attaches them to a release. Pull requests run the tests only.
+`pip install pyinstaller`, then `pyinstaller packaging/openrepertoire.spec` (output in `dist/`). On GitHub the `pacchetti` workflow runs the tests first, then builds and tests the packages on every push, and a `v*` tag attaches them to a release. Pull requests run the tests and the browser smoke test only.
 
 ## Licence / Licenza
 

@@ -1,5 +1,6 @@
 # Pacchetti dell'app senza Python da installare: Windows (.exe), macOS Apple Silicon e Intel (.app), Linux.
-# Prima girano i test (tests/, pytest): se falliscono non si costruisce niente.
+# Prima girano i test (tests/, pytest) e la prova nel browser (tests/e2e, Playwright): se falliscono non si
+# costruisce niente.
 # Ogni push su main li costruisce e li prova (scaricabili dagli artefatti dell'esecuzione);
 # un tag v* (es. v1.0.0) li pubblica anche nella release di quel tag. Sulle pull request solo i test.
 name: pacchetti
@@ -30,8 +31,24 @@ jobs:
       - name: Test
         run: python -m pytest -v tests
 
+  # Prova nel browser (Playwright, Chromium): la pagina si carica senza errori JavaScript e il giro
+  # corso d'esempio -> Impara -> Consolida -> Ripassa funziona col mouse sulla scacchiera
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dipendenze
+        run: python -m pip install -r requirements.txt pytest playwright
+      - name: Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Prova nel browser
+        run: python -m pytest -v tests/e2e
+
   pacchetto:
-    needs: test
+    needs: [test, e2e]
     if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
@@ -66,7 +83,7 @@ jobs:
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:5001/api/ping && break; sleep 1; done
           curl -sf http://127.0.0.1:5001/api/ping || { cat "$OPENREP_DATA_DIR/openrepertoire.log"; exit 1; }
           curl -sf -o /dev/null http://127.0.0.1:5001/
-          curl -sf -o /dev/null http://127.0.0.1:5001/static/js/personal.js
+          for f in core explore editor train main personal; do curl -sf -o /dev/null http://127.0.0.1:5001/static/js/$f.js; done
           curl -sf http://127.0.0.1:5001/api/endgames | grep -q Lucena
           curl -sf -X POST http://127.0.0.1:5001/api/quit
       - name: Prova (Windows)
@@ -80,7 +97,7 @@ jobs:
           for ($i = 0; $i -lt 90; $i++) { try { Invoke-RestMethod http://127.0.0.1:5001/api/ping | Out-Null; $ok = $true; break } catch { Start-Sleep 1 } }
           if (-not $ok) { Get-Content "$env:OPENREP_DATA_DIR\openrepertoire.log" -ErrorAction SilentlyContinue; exit 1 }
           Invoke-WebRequest http://127.0.0.1:5001/ -UseBasicParsing | Out-Null
-          Invoke-WebRequest http://127.0.0.1:5001/static/js/personal.js -UseBasicParsing | Out-Null
+          foreach ($f in 'core', 'explore', 'editor', 'train', 'main', 'personal') { Invoke-WebRequest "http://127.0.0.1:5001/static/js/$f.js" -UseBasicParsing | Out-Null }
           if (-not ((Invoke-WebRequest http://127.0.0.1:5001/api/endgames -UseBasicParsing).Content -match 'Lucena')) { exit 1 }
           Invoke-RestMethod -Method Post http://127.0.0.1:5001/api/quit | Out-Null
 
