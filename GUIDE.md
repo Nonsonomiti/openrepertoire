@@ -62,6 +62,8 @@ Go to Repertoire → **Import course (PGN)**.
 
 The course takes the file's name. If you import the same lines twice, the duplicates are skipped, so your progress is safe. Lines with illegal moves are skipped and the app tells you how many.
 
+A line identical to one you already have in another course (same starting position and same moves) isn't copied: it stays in its course, with its progress, and you review it only once. The app tells you how many there are and which courses they're in, so you know they're missing from the new course. In the editor too, saving a line that already exists in another course tells you which one.
+
 **Automatic** takes the colour from the Lichess study board. If there isn't one and the PGN starts from a set position, you play the side to move. This suits tactics and strategy courses.
 
 **Lichess studies.** Download the study's PGN from Lichess and import it. The app reads the study name as the course, the chapter name as the chapter, and the board orientation as your colour (choose Automatic).
@@ -111,6 +113,8 @@ Icons on each row let you:
 - **Course**: learn it, review it in random order, make it reviewable now, choose its groups, rename it, delete it. Deleting a whole course asks you to type `delete` to confirm.
 - **Chapter**: add a line, review it in random order, make it reviewable now, add it to one or more groups, rename it, merge it into another chapter.
 - **Line**: edit moves, duplicate into a new line, pause or resume it, export, move to another course or chapter, delete.
+
+**Bin.** A deleted course or line goes to the bin for 30 days, with its progress, stats and groups. Right after deleting, **Restore** appears for a few seconds; later you'll find them in the "⋯" menu → **Bin**, where you can restore them or delete them forever. If you've re-imported the same lines in the meantime, restoring keeps the ones you have and doesn't overwrite them.
 
 ### Course groups
 
@@ -212,6 +216,8 @@ The token stays on your computer in `lichess_token.txt`.
 - `lichess_token.txt`: your token
 
 The default locations are `Library/Application Support/OpenRepertoire` in your home folder on a Mac, `%APPDATA%\OpenRepertoire` on Windows and `~/.local/share/openrepertoire` on Linux. With the source-code version, the files sit next to `app.py`.
+
+**Automatic copies.** On the first save of each day the app copies `repertoire.json` and `personal.json` into the `backups` subfolder (for example `backups/repertoire-20261211.json`) and keeps the last 14 copies of each. To go back to an earlier day, quit the app and copy that file over `repertoire.json` (or `personal.json`), removing the date from the name. `trash.json` holds the bin.
 
 You can also keep a PGN copy with Export / backup, though that doesn't include your progress.
 

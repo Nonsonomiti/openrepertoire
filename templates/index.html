@@ -58,6 +58,7 @@
             <button class="icon-btn" id="more-btn" onclick="toggleMoreMenu()" title="Altro" aria-label="Altro" aria-haspopup="menu" aria-expanded="false"><i class="ico i-more"></i></button>
             <div id="more-list" class="theme-list" role="menu" aria-label="Altro" hidden>
                 <button role="menuitem" onclick="toggleMoreMenu(false); showShortcuts()">Scorciatoie da tastiera</button>
+                <button role="menuitem" onclick="toggleMoreMenu(false); showTrash()">Cestino</button>
                 <button role="menuitem" onclick="toggleMoreMenu(false); showDataDir()">Cartella dei dati</button>
                 <button role="menuitem" onclick="toggleMoreMenu(false); quitApp()">Chiudi l'app</button>
                 <div class="menu-ver">openrepertoire {{ version }}</div>
@@ -997,10 +998,12 @@
     }
 
     // ===== TOAST =====
-    function showToast(msg, type) {
-        let t = $('<div class="toast"></div>').addClass(type || '').text(msg);
+    // action: {label, fn} -> pulsante nel toast (es. Annulla); ms: durata (le notizie lunghe restano di piu')
+    function showToast(msg, type, action, ms) {
+        let t = $('<div class="toast"></div>').addClass(type || '').append($('<span></span>').text(msg));
+        if (action) t.append($('<button type="button" class="toast-act"></button>').text(action.label).on('click', function() { t.remove(); action.fn(); }));
         $('#toast-wrap').append(t);
-        setTimeout(function() { t.fadeOut(200, function() { t.remove(); }); }, 3200);
+        setTimeout(function() { t.fadeOut(200, function() { t.remove(); }); }, ms || (action ? 8000 : 3200));
     }
 
     // ===== MODALI IN-APP (rimpiazzano prompt/alert/confirm nativi) =====
@@ -2721,7 +2724,10 @@
             $.ajax({
                 url: '/api/import', type: 'POST', contentType: 'application/json',
                 data: JSON.stringify({ pgn: e.target.result, course: fileInput.files[0].name.replace(/\.[^/.]+$/, ""), perspective: perspectiveInput.value, tree: $('#pgn-tree').is(':checked') }),
-                success: function(res) { let msg = `${res.imported} ${tr("varianti importate")}` + (res.skipped ? ` · ${res.skipped} ${tr("linee saltate (mosse illegali)")}` : ''); showToast(msg, 'success'); if (focusGroup) showToast(tr("I corsi nuovi sono fuori dai gruppi: li vedi con «Tutti i corsi» in alto."));   // filtrati dal gruppo attivo: sembrerebbero spariti
+                success: function(res) { let msg = `${res.imported} ${tr("varianti importate")}` + (res.skipped ? ` · ${res.skipped} ${tr("linee saltate (mosse illegali)")}` : '') + (res.already ? ` · ${res.already} ${tr("già presenti in questo corso")}` : ''); showToast(msg, 'success');
+                    // linee identiche gia' in un altro corso: restano li' (una sola scheda), qui mancano
+                    let other = res.elsewhere || [], nOther = other.reduce(function(a, x) { return a + x.count; }, 0);
+                    if (nOther) showToast(`${nOther} ${tr("linee erano già in altri corsi e restano lì")}: ` + other.map(function(x) { return `${dn(x.course)} (${x.count})`; }).join(', '), '', null, 9000); if (focusGroup) showToast(tr("I corsi nuovi sono fuori dai gruppi: li vedi con «Tutti i corsi» in alto."));   // filtrati dal gruppo attivo: sembrerebbero spariti
                     fileInput.value = ""; loadDueVariations(); }
             });
         };
@@ -2730,13 +2736,14 @@
 
     function deleteVariation(id, event) {
         event.stopPropagation();
-        uiConfirm(tr("Eliminare definitivamente questa variante?"), { danger: true, okText: tr("Elimina") }).then(function(ok) {
+        uiConfirm(tr("Eliminare questa variante? Resta nel cestino per 30 giorni."), { danger: true, okText: tr("Elimina") }).then(function(ok) {
             if (!ok) return;
             $.ajax({
                 url: '/api/delete', type: 'POST', contentType: 'application/json', data: JSON.stringify({id: id}),
                 success: function(res) {
                     if (res.success) {
                         loadDueVariations();
+                        showToast(tr("Variante nel cestino"), 'success', { label: tr("Ripristina"), fn: function() { restoreTrash(res.trash); } });
                         if (currentVariation && currentVariation.id === id) {
                             currentVariation = null; resetTrainBoard(); $('#title').text(tr("Seleziona una variante"));
                             $('#status').text(""); $('#annotation-box').hide(); $('#read-controls, #read-note').hide(); $('#move-progress').empty();
@@ -2749,7 +2756,7 @@
 
     function deleteCourse(course, event) {
         event.stopPropagation();
-        uiConfirm(`${tr("Eliminare TUTTO il corso")} "${course}"? ${tr("L'azione è irreversibile.")}`,
+        uiConfirm(`${tr("Eliminare TUTTO il corso")} "${course}"? ${tr("Resta nel cestino per 30 giorni.")}`,
                   { danger: true, okText: tr("Elimina corso"), requireText: 'delete' }).then(function(ok) {
             if (!ok) return;
             $.ajax({
@@ -2758,6 +2765,7 @@
                 success: function(res) {
                     if (res.success) {
                         loadDueVariations();
+                        if (res.trash) showToast(`${tr("Corso nel cestino")}: ${dn(course)}`, 'success', { label: tr("Ripristina"), fn: function() { restoreTrash(res.trash); } });
                         if (currentVariation && (currentVariation.course || 'Varie') === course) {
                             currentVariation = null; resetTrainBoard(); $('#title').text(tr("Seleziona una variante"));
                             $('#status').text(""); $('#annotation-box').hide(); $('#read-controls, #read-note').hide();
@@ -2767,6 +2775,41 @@
             });
         });
     }
+
+    // ===== Cestino: corsi e varianti eliminati restano 30 giorni (trash.json) =====
+    function restoreTrash(tid, after) {
+        $.ajax({
+            url: '/api/trash/restore', type: 'POST', contentType: 'application/json', data: JSON.stringify({id: tid}),
+            success: function(res) {
+                if (!res.success) return;
+                let msg = `${res.restored} ${tr("varianti ripristinate")}` + (res.existing ? ` · ${res.existing} ${tr("c'erano già")}` : '');
+                showToast(msg, 'success'); loadDueVariations(); if (after) after();
+            }
+        });
+    }
+    function trashPost(body) {
+        $.ajax({ url: '/api/trash/delete', type: 'POST', contentType: 'application/json', data: JSON.stringify(body), success: function() { showTrash(); } });
+    }
+    function showTrash() {
+        $.get('/api/trash', function(r) {
+            let items = r.items || [];
+            let rows = items.length ? items.map(function(x) {
+                let when = new Date(x.deleted_at).toLocaleString(I18N_LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+                let what = x.kind === 'course' ? `${tr("Corso")} · ${x.count} ${tr("varianti")}` : `${tr("Variante")} · ${dn(x.course)}`;
+                return `<div class="trash-row"><div class="trash-main"><div class="trash-title">${escHtml(x.kind === 'course' ? dn(x.label) : x.label)}</div>
+                    <div class="trash-sub">${escHtml(what)} · ${escHtml(when)}</div></div>
+                    <button type="button" class="btn-delete trash-restore" data-id="${escHtml(x.id)}">${tr("Ripristina")}</button>
+                    <button type="button" class="btn-delete trash-del" data-id="${escHtml(x.id)}" title="${tr("Elimina per sempre")}" aria-label="${tr("Elimina per sempre")}"><i class="ico i-trash"></i></button></div>`;
+            }).join('') : `<div class="empty-msg">${tr("Il cestino è vuoto.")}</div>`;
+            let buttons = [{ label: tr("Chiudi"), cls: 'btn-read' }];
+            if (items.length) buttons.unshift({ label: tr("Svuota il cestino"), cls: 'btn-read', fn: function() {
+                uiConfirm(tr("Eliminare per sempre tutto il cestino?"), { danger: true, okText: tr("Svuota il cestino") }).then(function(ok) { if (ok) trashPost({ all: true }); });
+            } });
+            uiHtmlModal(tr("Cestino"), `<p class="panel-hint">${tr("Corsi e varianti eliminati restano qui 30 giorni, con cadenza e statistiche.")}</p><div class="trash-list">${rows}</div>`, buttons);
+        });
+    }
+    $(document).on('click', '.trash-restore', function() { restoreTrash($(this).data('id'), showTrash); });
+    $(document).on('click', '.trash-del', function() { trashPost({ id: $(this).data('id') }); });
 
     function getNextVariation() {
         let list = activeList();

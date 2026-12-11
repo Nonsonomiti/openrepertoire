@@ -9,6 +9,7 @@ import hashlib
 import mimetypes
 import hmac
 import secrets
+import shutil
 import socket
 import ssl
 import subprocess
@@ -16,6 +17,7 @@ import sys
 import threading
 import time
 import webbrowser
+import functools
 import http.client
 import urllib.request
 import urllib.parse
@@ -121,6 +123,8 @@ MSG_EN = {
     "Solo dal computer.": "Only from the computer.",
     "Inserisci il PIN che vedi sul computer (icona del telefono in alto).": "Enter the PIN shown on the computer (phone icon at the top).",
     "Entra": "Enter",
+    "Esiste già una variante con questa identica sequenza di mosse, nel corso «%s».": "A line with this exact move sequence already exists, in the course “%s”.",
+    "Elemento non trovato nel cestino.": "Item not found in the bin.",
 }
 
 def tr(s):
@@ -138,17 +142,73 @@ def load_data(path=None):
                 continue
     return {}
 
+# ===== Scritture concorrenti =====
+# Il server e' threaded (computer + telefono, due clic rapidi): ogni route che fa load -> modifica -> save
+# di repertoire.json o personal.json la fa tutta sotto _data_lock, altrimenti una delle due modifiche si
+# perde. _save_lock protegge il singolo salvataggio (il .tmp e' uno per file). Ordine dei lock:
+# _games_lock -> _data_lock -> _save_lock; mai il contrario (le route sotto _data_lock non leggono games.json).
+_data_lock = threading.RLock()
+_save_lock = threading.RLock()
+
+def locked(fn):
+    """Route che modifica repertoire.json/personal.json: una alla volta."""
+    @functools.wraps(fn)
+    def wrapper(*a, **kw):
+        with _data_lock:
+            return fn(*a, **kw)
+    return wrapper
+
 def save_data(data, path=None):
     # Scrittura atomica: tmp + fsync + rename, con backup del precedente in .bak
     path = path or DATA_FILE
-    tmp = path + ".tmp"
-    with open(tmp, 'w') as f:
-        json.dump(data, f, separators=(',', ':'))
-        f.flush()
-        os.fsync(f.fileno())
-    if os.path.exists(path):
-        os.replace(path, path + ".bak")
-    os.replace(tmp, path)
+    with _save_lock:
+        _daily_backup(path)
+        tmp = path + ".tmp"
+        with open(tmp, 'w') as f:
+            json.dump(data, f, separators=(',', ':'))
+            f.flush()
+            os.fsync(f.fileno())
+        if os.path.exists(path):
+            os.replace(path, path + ".bak")
+        os.replace(tmp, path)
+
+# ===== Copie giornaliere a rotazione: backups/repertoire-AAAAMMGG.json =====
+# Il .bak si sovrascrive a ogni salvataggio: dopo un errore basta un ripasso e la copia buona e' persa.
+# Al primo salvataggio di ogni giorno il file com'era (= fine dell'ultimo giorno di studio) va in
+# backups/; restano le ultime BACKUP_KEEP copie per file. games.json no: si riscarica dai siti.
+BACKUP_KEEP = 14
+BACKUP_FILES = ('repertoire.json', 'personal.json')
+
+def _backup_dir(path):
+    return os.path.join(os.path.dirname(os.path.abspath(path)), 'backups')
+
+def _daily_backup(path):
+    name = os.path.basename(path)
+    if name not in BACKUP_FILES or not os.path.exists(path):
+        return
+    stem = name[:-len('.json')]
+    folder = _backup_dir(path)
+    dst = os.path.join(folder, '%s-%s.json' % (stem, datetime.now().strftime('%Y%m%d')))
+    if os.path.exists(dst):
+        return
+    try:
+        os.makedirs(folder, exist_ok=True)
+        shutil.copy2(path, dst + '.tmp')
+        os.replace(dst + '.tmp', dst)
+        pat = re.compile(re.escape(stem) + r'-\d{8}\.json$')
+        old = sorted(f for f in os.listdir(folder) if pat.match(f))
+        for f in old[:-BACKUP_KEEP]:
+            os.remove(os.path.join(folder, f))
+    except OSError:
+        pass   # una copia mancata non deve mai bloccare il salvataggio vero
+
+def list_backups():
+    folder = _backup_dir(DATA_FILE)
+    try:
+        names = sorted((f for f in os.listdir(folder) if re.match(r'(repertoire|personal)-\d{8}\.json$', f)), reverse=True)
+    except OSError:
+        names = []
+    return folder, names
 
 def load_personal():
     p = load_data(PERSONAL_FILE)
@@ -360,6 +420,7 @@ def index():
     return render_template('index.html', local=request.remote_addr in LOCAL_ADDRS, version=__version__, lang=current_lang())
 
 @app.route('/api/import', methods=['POST'])
+@locked
 def import_pgn():
     req = request.get_json(silent=True) or {}
     pgn_text = req.get('pgn')
@@ -385,6 +446,9 @@ def import_pgn():
     count = 0
     imported = 0
     skipped = 0
+    added = set()        # id creati da questo import (un ramo ripetuto nel file non e' un doppione)
+    elsewhere = {}       # corso -> linee che c'erano gia' in un ALTRO corso: restano li', qui mancano
+    already = 0          # linee che c'erano gia' nello stesso corso (reimport): nessun buco
     while True:
         game = chess.pgn.read_game(pgn_io)
         if game is None: break
@@ -447,7 +511,16 @@ def import_pgn():
             moves_hash = hashlib.md5(moves_str.encode()).hexdigest()[:10]
             var_id = f"var_{moves_hash}"
 
-            if var_id not in data:
+            # L'id non contiene il corso: una linea gia' presente in un altro corso non si duplica
+            # (scheda e cadenza sono una sola). Si conta e si dice, invece di saltarla in silenzio.
+            if var_id in data and var_id not in added:
+                where = data[var_id].get('course') or 'Varie'
+                if where != (hdr_course or course_name):
+                    elsewhere[where] = elsewhere.get(where, 0) + 1
+                else:
+                    already += 1
+            elif var_id not in data:
+                added.add(var_id)
                 data[var_id] = {
                     "course": hdr_course or course_name,
                     "chapter": chapter,
@@ -460,8 +533,10 @@ def import_pgn():
                 }
                 imported += 1
 
-    save_data(data)
-    return jsonify({"success": True, "imported": imported, "skipped": skipped})
+    if imported:
+        save_data(data)
+    return jsonify({"success": True, "imported": imported, "skipped": skipped, "already": already,
+                    "elsewhere": [{"course": c, "count": n} for c, n in sorted(elsewhere.items(), key=lambda x: -x[1])]})
 
 def _node_comment(node):
     """Commento dopo la mossa, compatibile python-chess 1.x (node.comment: str) e 2.x (node.comments: list)."""
@@ -535,6 +610,7 @@ def _tree_lines(game):
     return lines
 
 @app.route('/api/due', methods=['GET'])
+@locked
 def get_due():
     data = load_data()
     now = datetime.now()
@@ -578,6 +654,7 @@ def get_due():
     return jsonify({"learn": learn, "review": review, "repertoire": repertoire, "groups": load_groups()})
 
 @app.route('/api/groups', methods=['POST'])
+@locked
 def api_groups():
     """action: create (path) | set (course, groups: gruppi del corso intero, [chapters: {capitolo: gruppi}
        che sostituisce quelli del corso] | [chapter]: i gruppi di quel solo capitolo) |
@@ -632,6 +709,7 @@ def get_variation():
     return jsonify({"id": vid, "moves": v.get('moves') or [], "startFen": v.get('startFen')})
 
 @app.route('/api/review', methods=['POST'])
+@locked
 def review():
     req = request.get_json(silent=True) or {}
     vid = req.get('id')
@@ -664,6 +742,7 @@ def apply_review(v, quality):
     v['stats'] = st
 
 @app.route('/api/review_now', methods=['POST'])
+@locked
 def review_now():
     """Anticipa a ORA il ripasso di tutte le varianti gia' imparate di un corso (o di un suo
        capitolo): utile per ripassare una linea prima di un torneo senza aspettare la scadenza.
@@ -704,6 +783,7 @@ def review_now():
     return jsonify({"success": True, "count": count})
 
 @app.route('/api/pause', methods=['POST'])
+@locked
 def pause():
     """Mette in pausa (o riprende) varianti: in pausa escono dal ripasso, cadenza e statistiche restano."""
     req = request.get_json(silent=True) or {}
@@ -726,32 +806,112 @@ def pause():
     return jsonify({"success": True, "count": count})
 
 @app.route('/api/delete', methods=['POST'])
+@locked
 def delete_variation():
     req = request.get_json(silent=True) or {}
     data = load_data()
     vid = req.get('id')
     
     if vid in data:
-        del data[vid]
+        v = data.pop(vid)
+        tid = _to_trash('line', v.get('title') or '', v.get('course') or 'Varie', {vid: v})
         save_data(data)
-        return jsonify({"success": True})
+        return jsonify({"success": True, "trash": tid})
     return jsonify({"success": False, "error": tr("Variante non trovata")})
 
 @app.route('/api/delete_course', methods=['POST'])
+@locked
 def delete_course():
     req = request.get_json(silent=True) or {}
     data = load_data()
     course = req.get('course')
 
     to_del = [vid for vid, vdata in data.items() if (vdata.get('course') or 'Varie') == course]
-    for vid in to_del:
-        del data[vid]
-
-    save_data(data)
+    if not to_del:
+        return jsonify({"success": True, "deleted": 0})
+    lines = {vid: data.pop(vid) for vid in to_del}
     p = load_personal(); gr = load_groups(p)
-    if gr['courses'].pop(course, None) is not None or gr['chapters'].pop(course, None) is not None:
+    in_groups = {'courses': gr['courses'].pop(course, None), 'chapters': gr['chapters'].pop(course, None)}
+    # prima nel cestino, poi via dal repertorio: se il cestino non si scrive il corso resta dov'e'
+    tid = _to_trash('course', course, course, lines, {k: x for k, x in in_groups.items() if x})
+    save_data(data)
+    if in_groups['courses'] is not None or in_groups['chapters'] is not None:
         save_groups(p, gr)
-    return jsonify({"success": True, "deleted": len(to_del)})
+    return jsonify({"success": True, "deleted": len(to_del), "trash": tid})
+
+# ===== Cestino: corsi e varianti eliminati, in trash.json =====
+# "Elimina" non cancella subito: le linee (con cadenza e statistiche) e i gruppi del corso vanno nel
+# cestino per TRASH_DAYS giorni e si ripristinano con un clic. Ultime TRASH_MAX eliminazioni.
+TRASH_DAYS = 30
+TRASH_MAX = 50
+
+def _trash_file():
+    return os.path.join(DATA_DIR, 'trash.json')
+
+def load_trash():
+    items = load_data(_trash_file()).get('items')
+    items = [x for x in items if isinstance(x, dict) and x.get('id')] if isinstance(items, list) else []
+    limit = (datetime.now() - timedelta(days=TRASH_DAYS)).isoformat()
+    return [x for x in items if (x.get('deleted_at') or '') >= limit][:TRASH_MAX]
+
+def _to_trash(kind, label, course, lines, groups=None):
+    item = {'id': 't_' + secrets.token_hex(6), 'kind': kind, 'label': label, 'course': course,
+            'deleted_at': datetime.now().isoformat(timespec='seconds'), 'lines': lines}
+    if groups:
+        item['groups'] = groups
+    save_data({'items': ([item] + load_trash())[:TRASH_MAX]}, _trash_file())
+    return item['id']
+
+@app.route('/api/trash', methods=['GET'])
+@locked
+def trash_list():
+    return jsonify({'items': [{'id': x['id'], 'kind': x.get('kind'), 'label': x.get('label') or '',
+                               'course': x.get('course') or 'Varie', 'deleted_at': x.get('deleted_at'),
+                               'count': len(x.get('lines') or {})} for x in load_trash()],
+                    'days': TRASH_DAYS})
+
+@app.route('/api/trash/restore', methods=['POST'])
+@locked
+def trash_restore():
+    """Rimette nel repertorio le linee di un'eliminazione (e i gruppi del corso). Una linea che nel
+       frattempo e' tornata (stesse mosse, reimport) resta com'e': quella del cestino non la sovrascrive."""
+    tid = (request.get_json(silent=True) or {}).get('id')
+    items = load_trash()
+    item = next((x for x in items if x['id'] == tid), None)
+    if item is None:
+        return jsonify({'success': False, 'error': tr("Elemento non trovato nel cestino.")}), 404
+    data = load_data()
+    restored = existing = 0
+    for vid, v in (item.get('lines') or {}).items():
+        if vid in data:
+            existing += 1
+        else:
+            data[vid] = v
+            restored += 1
+    if restored:
+        save_data(data)
+    grp = item.get('groups') or {}
+    if grp:
+        course = item.get('course') or 'Varie'
+        p = load_personal(); gr = load_groups(p)
+        if grp.get('courses'):
+            gr['courses'][course] = sorted(set(gr['courses'].get(course) or []) | set(grp['courses']))
+        for ch, gs in (grp.get('chapters') or {}).items():
+            m = gr['chapters'].setdefault(course, {})
+            m[ch] = sorted(set(m.get(ch) or []) | set(gs))
+        save_groups(p, gr)
+    save_data({'items': [x for x in items if x['id'] != tid]}, _trash_file())
+    return jsonify({'success': True, 'restored': restored, 'existing': existing, 'course': item.get('course')})
+
+@app.route('/api/trash/delete', methods=['POST'])
+@locked
+def trash_delete():
+    """Elimina per sempre un elemento del cestino, o tutto con all: true."""
+    req = request.get_json(silent=True) or {}
+    items = load_trash()
+    keep = [] if req.get('all') is True else [x for x in items if x['id'] != req.get('id')]
+    save_data({'items': keep}, _trash_file())
+    return jsonify({'success': True, 'removed': len(items) - len(keep)})
 
 @app.route('/api/stats', methods=['GET'])
 def stats():
@@ -889,6 +1049,7 @@ def stats():
     })
 
 @app.route('/api/set_chapter', methods=['POST'])
+@locked
 def set_chapter():
     req = request.get_json(silent=True) or {}
     data = load_data()
@@ -901,6 +1062,7 @@ def set_chapter():
     return jsonify({"success": False})
 
 @app.route('/api/rename_chapter', methods=['POST'])
+@locked
 def rename_chapter():
     req = request.get_json(silent=True) or {}
     data = load_data()
@@ -919,6 +1081,7 @@ def rename_chapter():
     return jsonify({"success": True, "updated": n})
 
 @app.route('/api/set_course', methods=['POST'])
+@locked
 def set_course():
     req = request.get_json(silent=True) or {}
     data = load_data()
@@ -931,6 +1094,7 @@ def set_course():
     return jsonify({"success": False})
 
 @app.route('/api/rename_course', methods=['POST'])
+@locked
 def rename_course():
     req = request.get_json(silent=True) or {}
     data = load_data()
@@ -955,6 +1119,7 @@ def rename_course():
     return jsonify({"success": True, "updated": n})
 
 @app.route('/api/merge_chapter', methods=['POST'])
+@locked
 def merge_chapter():
     req = request.get_json(silent=True) or {}
     data = load_data()
@@ -1199,6 +1364,7 @@ def notes_list():
     return jsonify({'notes': out, 'tags': NOTE_TAGS})
 
 @app.route('/api/notes', methods=['POST'])
+@locked
 def notes_save():
     """Upsert della nota sulla posizione; senza tag ne' testo la nota si cancella."""
     req = request.get_json(silent=True) or {}
@@ -1413,7 +1579,8 @@ def validate_fen():
 # ===== B4: creazione/modifica variante dall'editor (unico endpoint di scrittura mosse) =====
 @app.route('/api/save_variation', methods=['POST'])
 def save_variation():
-    out, code = _save_line(request.get_json(silent=True) or {})
+    with _data_lock:
+        out, code = _save_line(request.get_json(silent=True) or {})
     return jsonify(out), code
 
 def _save_line(req):
@@ -1478,8 +1645,10 @@ def _save_line(req):
 
     # Re-keying: l'identità (var_id) dipende da startFen+mosse. Collisione con ALTRA variante -> rifiuta.
     if new_id in data and new_id != old_id:
-        return {"success": False, "error": tr("Esiste già una variante con questa identica sequenza di mosse."),
-                "existingId": new_id}, 409
+        where = data[new_id].get('course') or 'Varie'
+        err = (tr("Esiste già una variante con questa identica sequenza di mosse.") if where == course else
+               tr("Esiste già una variante con questa identica sequenza di mosse, nel corso «%s».") % where)
+        return {"success": False, "error": err, "existingId": new_id, "existingCourse": where}, 409
 
     if editing:
         old = data[old_id]
@@ -2499,9 +2668,10 @@ def games_add_line():
         v = idx['data'].get(vids[0], {})
         chapter = v.get('chapter', '') if (v.get('course') or 'Varie') == course else v.get('course', '')
     chapter = chapter or _opening_family(opening) or 'Generale'
-    out, code = _save_line({'title': (opening or 'Linea') + ' · ' + _tail_label(sans), 'course': course,
-                            'chapter': chapter, 'perspective': color, 'extend': True,
-                            'moves': [{'uci': u, 'comment': ''} for u in path]})
+    with _data_lock:
+        out, code = _save_line({'title': (opening or 'Linea') + ' · ' + _tail_label(sans), 'course': course,
+                                'chapter': chapter, 'perspective': color, 'extend': True,
+                                'moves': [{'uci': u, 'comment': ''} for u in path]})
     if code == 409:   # c'e' gia', identica: per chi la aggiunge da qui non e' un errore
         out = {'success': True, 'id': out.get('existingId'), 'existing': True}
         code = 200
@@ -2608,6 +2778,7 @@ def _eg_id(fen):
     return 'eg_' + hashlib.md5(' '.join(fen.split()[:4]).encode()).hexdigest()[:10]
 
 @app.route('/api/endgames', methods=['GET'])
+@locked
 def endgames_list():
     p = load_personal()
     if not p.get('endgames_seeded'):    # le classiche arrivano una volta sola: se ne elimini una non torna
@@ -2619,6 +2790,7 @@ def endgames_list():
     return jsonify({'endgames': [dict(e, id=eid) for eid, e in p['endgames'].items()]})
 
 @app.route('/api/endgames/add', methods=['POST'])
+@locked
 def endgames_add():
     req = request.get_json(silent=True) or {}
     goal = req.get('goal')
@@ -2646,6 +2818,7 @@ def endgames_add():
     return jsonify({'success': True, 'id': eid})
 
 @app.route('/api/endgames/delete', methods=['POST'])
+@locked
 def endgames_delete():
     eid = (request.get_json(silent=True) or {}).get('id')
     p = load_personal()
@@ -2655,6 +2828,7 @@ def endgames_delete():
     return jsonify({'success': True})
 
 @app.route('/api/endgames/review', methods=['POST'])
+@locked
 def endgames_review():
     req = request.get_json(silent=True) or {}
     q = req.get('quality')
@@ -2844,7 +3018,8 @@ def api_data_dir():
                 subprocess.Popen(['xdg-open', DATA_DIR])
         except Exception as e:
             return jsonify({'success': False, 'error': str(e)[:120], 'path': DATA_DIR})
-    return jsonify({'success': True, 'path': DATA_DIR})
+    folder, names = list_backups()
+    return jsonify({'success': True, 'path': DATA_DIR, 'backups': names, 'backup_dir': folder, 'keep': BACKUP_KEEP})
 
 def _ours_on(port):
     """Su quella porta risponde gia' openrepertoire? (app aperta due volte: basta il browser)"""
