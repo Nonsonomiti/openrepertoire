@@ -163,7 +163,7 @@ function reviewQueue(list) {
     courses.forEach(function(m) { m.forEach(function(vs) { out.push.apply(out, vs); }); });
     return out;
 }
-// Linee nuove al giorno (Personalizza; 0 = nessun limite): Impara si ferma quando ne hai imparate
+// Linee nuove al giorno (menu del tema; 0 = nessun limite): Impara si ferma quando ne hai imparate
 // tante oggi, per non trovarti una valanga di ripassi nei giorni dopo. "Continua comunque" lo
 // supera fino a domani. Imparata oggi = il suo primo ripasso e' di oggi.
 let newPerDay = parseInt(lsGet('newPerDay') || '20', 10), _limitOffDay = +lsGet('newLimitOff') || 0, _afterLimit = null;
@@ -186,7 +186,7 @@ function newLimitReached(extra) {
     return newPerDay > 0 && _limitOffDay !== studyDay().s && newToday() + (extra || 0) >= newPerDay;
 }
 function newLimitHtml(n) {
-    return `<div class="anno-end">${tr("Oggi hai imparato")} ${n} ${n === 1 ? tr("linea nuova") : tr("linee nuove")} (${tr("limite")} ${newPerDay}${tr(": si cambia in Repertorio → Personalizza")}). ${tr("Domani ne arrivano altre: intanto ripassa quelle che sai.")}</div>
+    return `<div class="anno-end">${tr("Oggi hai imparato")} ${n} ${n === 1 ? tr("linea nuova") : tr("linee nuove")} (${tr("limite")} ${newPerDay}${tr(": si cambia dal menu del tema in alto")}). ${tr("Domani ne arrivano altre: intanto ripassa quelle che sai.")}</div>
                 <div class="px-save-row"><button class="btn btn-read" id="btn-new-anyway">${tr("Continua comunque")}</button></div>`;
 }
 $(document).on('click', '#btn-new-anyway', function() {
@@ -1405,7 +1405,10 @@ function renderStats(s) {
     }).join('');
 
     let hardestHtml = s.hardest.length
-        ? s.hardest.map(h => `<div class="hard-row"><span>${escHtml(h.title)}</span><span class="hard-err">${h.lapses} ${tr("err")} / ${h.reviews}</span></div>`).join('')
+        ? s.hardest.map(h => {   // errori sugli ultimi ripassi (non totali): le linee vecchie non vincono per anzianità
+            let tip = `${h.errors} ${tr("errori negli ultimi")} ${h.reviews} ${tr("ripassi")}`;
+            return `<div class="hard-row" role="button" tabindex="0" onclick="openSearchHit('${escHtml(h.id)}', 0)" title="${escHtml(tip)}"><span>${escHtml(h.title)} <span class="exp-end-course">· ${escHtml(dn(h.course || ''))}</span></span><span class="hard-err">${h.rate}% · ${h.errors}/${h.reviews}</span></div>`;
+        }).join('')
         : ('<div class="empty-msg">' + tr("Nessun errore registrato.") + '</div>');
 
     // Tasso di richiamo (retention) — ultimi 14 giorni
@@ -1445,7 +1448,7 @@ function renderStats(s) {
             <div class="stat-list">${colorRows}</div>
             <h3 class="stats-h">${tr("Ripassi in arrivo (14 giorni)")}</h3>
             <div class="bar-chart" role="group" aria-label="${tr("Ripassi in arrivo, prossimi 14 giorni")}">${barsHtml}</div>
-            <h3 class="stats-h">${tr("Varianti più difficili")}</h3>
+            <h3 class="stats-h">${tr("Varianti più difficili")} · ${tr("ultimi 10 ripassi")}</h3>
             <div class="hard-list">${hardestHtml}</div>
         `);
 }
@@ -1477,23 +1480,68 @@ function openSearchHit(id, moveIndex) {
     startReadMode(id, 'repertoire', moveIndex);
 }
 
+const UPLOAD_MAX_MB = 8;   // come MAX_CONTENT_LENGTH in app.py
+function populateImportCourses() {
+    let courses = Array.from(new Set((cachedLists.repertoire || []).map(function(v) { return v.course || 'Varie'; }))).sort();
+    let sel = $('#pgn-course'), cur = sel.val();
+    sel.html('<option value="">' + tr("Corso nuovo (nome del file)") + '</option>'
+        + courses.map(function(c) { return '<option value="' + escHtml(c) + '">' + escHtml(tr("Aggiorna") + ': ' + dn(c)) + '</option>'; }).join(''));
+    if (courses.indexOf(cur) >= 0) sel.val(cur);
+}
 function importPGNFile() {
     let fileInput = document.getElementById('pgn-file');
     let perspectiveInput = document.getElementById('pgn-perspective');
     if (fileInput.files.length === 0) { showToast(tr("Seleziona un file PGN."), 'error'); return; }
+    let file = fileInput.files[0];
+    if (file.size > UPLOAD_MAX_MB * 1024 * 1024) { showToast(tr("File troppo grande: il limite è %d MB.").replace('%d', UPLOAD_MAX_MB), 'error'); return; }
+    let target = $('#pgn-course').val() || '';
     let reader = new FileReader();
     reader.onload = function(e) {
+        let body = { pgn: e.target.result, course: target || file.name.replace(/\.[^/.]+$/, ""), perspective: perspectiveInput.value, tree: $('#pgn-tree').is(':checked') };
+        if (target) { importUpdate(body, function() { fileInput.value = ""; }); return; }
         $.ajax({
             url: '/api/import', type: 'POST', contentType: 'application/json',
-            data: JSON.stringify({ pgn: e.target.result, course: fileInput.files[0].name.replace(/\.[^/.]+$/, ""), perspective: perspectiveInput.value, tree: $('#pgn-tree').is(':checked') }),
+            data: JSON.stringify(body),
             success: function(res) { let msg = `${res.imported} ${tr("varianti importate")}` + (res.skipped ? ` · ${res.skipped} ${tr("linee saltate (mosse illegali)")}` : '') + (res.already ? ` · ${res.already} ${tr("già presenti in questo corso")}` : ''); showToast(msg, 'success');
-                // linee identiche gia' in un altro corso: restano li' (una sola scheda), qui mancano
-                let other = res.elsewhere || [], nOther = other.reduce(function(a, x) { return a + x.count; }, 0);
-                if (nOther) showToast(`${nOther} ${tr("linee erano già in altri corsi e restano lì")}: ` + other.map(function(x) { return `${dn(x.course)} (${x.count})`; }).join(', '), '', null, 9000); if (focusGroup) showToast(tr("I corsi nuovi sono fuori dai gruppi: li vedi con «Tutti i corsi» in alto."));   // filtrati dal gruppo attivo: sembrerebbero spariti
+                importElsewhereToast(res);
+                if (focusGroup) showToast(tr("I corsi nuovi sono fuori dai gruppi: li vedi con «Tutti i corsi» in alto."));   // filtrati dal gruppo attivo: sembrerebbero spariti
                 fileInput.value = ""; loadDueVariations(); }
         });
     };
-    reader.readAsText(fileInput.files[0]);
+    reader.readAsText(file);
+}
+// linee identiche gia' in un altro corso: restano li' (una sola scheda), qui mancano
+function importElsewhereToast(res) {
+    let other = res.elsewhere || [], nOther = other.reduce(function(a, x) { return a + x.count; }, 0);
+    if (nOther) showToast(`${nOther} ${tr("linee erano già in altri corsi e restano lì")}: ` + other.map(function(x) { return `${dn(x.course)} (${x.count})`; }).join(', '), '', null, 9000);
+}
+// Aggiorna un corso con una versione nuova del PGN: prima l'anteprima delle differenze, poi la conferma.
+// Le linee uguali tengono ripassi e statistiche; quelle tolte vanno nel cestino.
+function importUpdate(body, done) {
+    let post = function(extra, ok) {
+        $.ajax({ url: '/api/import', type: 'POST', contentType: 'application/json',
+                 data: JSON.stringify(Object.assign({}, body, { update: true }, extra)), success: ok });
+    };
+    post({ dry_run: true }, function(p) {
+        if (!p.imported && !p.removed && !p.annotated) {
+            showToast(tr("Il corso è già aggiornato: nessuna differenza."), 'success'); importElsewhereToast(p); done(); return;
+        }
+        let lines = [
+            `${tr("Linee nuove")}: ${p.imported}`,
+            `${tr("Linee tolte (vanno nel cestino)")}: ${p.removed}`,
+            `${tr("Linee uguali (tengono i ripassi)")}: ${p.already}` + (p.annotated ? ` · ${p.annotated} ${tr("con commenti aggiornati")}` : '')
+        ];
+        if (p.removed_titles && p.removed_titles.length) lines.push('', tr("Tolte") + ': ' + p.removed_titles.join(', ') + (p.removed > p.removed_titles.length ? '…' : ''));
+        uiConfirm(lines.join('\n'), { title: `${tr("Aggiorna il corso")} ${(p.courses || []).map(dn).join(', ')}`, okText: tr("Aggiorna") }).then(function(ok) {
+            if (!ok) return;
+            post({}, function(res) {
+                let msg = `${tr("Corso aggiornato")}: +${res.imported} · −${res.removed}` + (res.annotated ? ` · ${res.annotated} ${tr("con commenti aggiornati")}` : '');
+                showToast(msg, 'success', res.trash ? { label: tr("Ripristina"), fn: function() { restoreTrash(res.trash); } } : null);
+                importElsewhereToast(res);
+                done(); loadDueVariations();
+            });
+        });
+    });
 }
 
 function deleteVariation(id, event) {
@@ -1557,7 +1605,8 @@ function showTrash() {
         let items = r.items || [];
         let rows = items.length ? items.map(function(x) {
             let when = new Date(x.deleted_at).toLocaleString(I18N_LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-            let what = x.kind === 'course' ? `${tr("Corso")} · ${x.count} ${tr("varianti")}` : `${tr("Variante")} · ${dn(x.course)}`;
+            let what = x.kind === 'course' ? `${tr("Corso")} · ${x.count} ${tr("varianti")}`
+                : x.kind === 'update' ? `${tr("Tolte dall'aggiornamento")} · ${x.count} ${tr("varianti")}` : `${tr("Variante")} · ${dn(x.course)}`;
             return `<div class="trash-row"><div class="trash-main"><div class="trash-title">${escHtml(x.kind === 'course' ? dn(x.label) : x.label)}</div>
                     <div class="trash-sub">${escHtml(what)} · ${escHtml(when)}</div></div>
                     <button type="button" class="btn-delete trash-restore" data-id="${escHtml(x.id)}">${tr("Ripristina")}</button>

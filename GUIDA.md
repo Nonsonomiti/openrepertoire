@@ -48,7 +48,7 @@ Qualche parola che torna spesso:
 - **Variante** o **linea**: una sequenza di mosse da memorizzare.
 - **Corso** e **capitolo**: come sono raggruppate le linee.
 - Il numero in alto a destra indica quante linee sono da ripassare oggi.
-- L'icona del tema offre cinque temi di colore. Repertorio → Personalizza grafica cambia scacchiera, pezzi, dimensione, velocità di animazione e suoni.
+- L'icona del tema in alto a destra offre cinque temi di colore e, sotto, le impostazioni: colori della scacchiera, pezzi, dimensione, velocità di animazione, suoni e le opzioni del ripasso.
 
 Non hai ancora file? Nella pagina Repertorio vuota premi "Carica un corso d'esempio" e prova l'app in un minuto.
 
@@ -60,7 +60,9 @@ Vai in Repertorio → **Importa corso (PGN)**.
 2. Scegli il file PGN.
 3. Premi Carica file.
 
-Il corso prende il nome del file. Se importi due volte le stesse linee, i doppioni vengono saltati e i tuoi progressi restano. Le linee con mosse illegali vengono saltate e l'app ti dice quante sono.
+Il corso prende il nome del file. Se importi due volte le stesse linee, i doppioni vengono saltati e i tuoi progressi restano. Le linee con mosse illegali vengono saltate e l'app ti dice quante sono. Il file può pesare al massimo 8 MB.
+
+**Aggiornare un corso.** Se l'autore pubblica una versione nuova di un corso che hai già, scegli quel corso nel menu sopra il file ("Aggiorna: …") invece di "Corso nuovo". Prima di cambiare qualcosa l'app ti mostra le differenze: linee nuove, linee tolte e linee uguali. Le linee uguali tengono ripassi e statistiche (e il tuo capitolo); se l'autore ha cambiato i commenti, prendono quelli nuovi. Le linee che nella versione nuova non ci sono più vanno nel cestino, da cui puoi ripristinarle.
 
 Una linea identica a una che hai già in un altro corso (stessa posizione di partenza e stesse mosse) non viene copiata: resta nel corso dov'era, con i suoi progressi, e la ripassi una volta sola. L'app ti dice quante sono e in quali corsi stanno, così sai che nel corso nuovo mancano. Anche nell'editor, se salvi una linea che esiste già in un altro corso, il messaggio ti dice in quale.
 
@@ -100,7 +102,7 @@ A quel punto la linea esce da "da imparare" e torna in **Ripassa** quando è il 
 
 **La lista a sinistra.** In Impara, Ripassa e nella lettura la lista segue i tuoi gruppi, e la linea successiva viene dall'ordine che vedi: si studia un gruppo alla volta. In Ripassa le linee più in ritardo rispetto al loro intervallo vengono prima: corsi e capitoli sono in ordine di urgenza, e dentro ogni capitolo anche le linee. Se non finisci la lista, restano indietro quelle che possono aspettare.
 
-**Linee nuove al giorno.** In Repertorio → Personalizza grafica scegli quante linee nuove imparare al giorno (di serie 20, 0 = nessun limite). Raggiunto il limite, Impara si ferma e te lo dice, così nei giorni dopo non ti arriva una valanga di ripassi. **Continua comunque** toglie il limite fino a domani.
+**Linee nuove al giorno.** Nel menu del tema in alto scegli quante linee nuove imparare al giorno (di serie 20, 0 = nessun limite). Raggiunto il limite, Impara si ferma e te lo dice, così nei giorni dopo non ti arriva una valanga di ripassi. **Continua comunque** toglie il limite fino a domani.
 
 **Ripassare in anticipo.** Prima di un torneo, l'icona dell'orologio su un corso o un capitolo rende le sue linee ripassabili subito. Il resto della cadenza non cambia.
 
@@ -110,7 +112,7 @@ A quel punto la linea esce da "da imparare" e torna in **Ripassa** quando è il 
 
 **Mosse di un'altra linea.** Se nel ripasso giochi una mossa che il tuo repertorio prevede da quella posizione ma in un'altra linea (o in un ramo dell'autore), non conta come errore: l'app te lo dice e ti chiede di riprovare.
 
-**Saltare quello che sai.** In Repertorio → Personalizza grafica puoi attivare "Nel ripasso salta l'inizio già giocato bene oggi". Le linee che condividono le prime mosse partono da dove cambiano.
+**Saltare quello che sai.** Nel menu del tema in alto, sotto Ripasso, puoi attivare "Salta l'inizio già giocato bene oggi". Le linee che condividono le prime mosse partono da dove cambiano.
 
 ## 5. Gestire il repertorio
 
@@ -151,6 +153,7 @@ Esplora mostra tutto il repertorio come un albero. Scegli colore e corso in alto
 - **Continuazioni nel repertorio**: le tue mosse da questa posizione e quante linee le usano.
 - **Buco di copertura**: un avviso quando tocca a te e non hai una mossa preparata.
 - **Linee che finiscono qui**: cliccale per aprirle.
+- **Linee da una posizione propria**: finali e tattiche che partono da un FEN non si raggiungono dalla posizione iniziale. Dalla posizione iniziale le trovi in questo elenco: cliccane una per esplorarle da lì; "Torna alla posizione iniziale" ti riporta all'albero delle aperture.
 - **Nota**: scrivi le tue note su una posizione e segnale come Posizione chiave, Manca analisi o Idea. La nota appartiene alla posizione, quindi compare anche se ci arrivi con un altro ordine di mosse. La stessa nota compare, e si modifica, anche mentre leggi una variante. L'elenco **Note sulle posizioni** sta nel Repertorio: ogni nota ha la miniatura della posizione, un filtro per tipo, «Apri in Esplora» e un link a Lichess. Le tue note non toccano mai i commenti del corso.
 - **Database Lichess**: le mosse giocate davvero, dai maestri o online, con filtri per anno, cadenza ed Elo. Una spunta segna le mosse del tuo repertorio; un segnale di avviso quelle dell'avversario a cui non hai risposta. Mostra quante partite copre il tuo repertorio e, coi maestri, le partite modello. Serve il [token](#10-token-lichess).
 - **Analisi Lichess (cloud)**: valutazione del motore e linee migliori, quando Lichess le ha per quella posizione. Il token non serve.
@@ -158,7 +161,7 @@ Esplora mostra tutto il repertorio come un albero. Scegli colore e corso in alto
 
 ## 7. Statistiche
 
-Totali, precisione, giorni di studio di fila, tasso di richiamo degli ultimi 14 giorni, accuratezza per corso e colore, ripassi in arrivo nei prossimi 14 giorni e le linee più difficili.
+Totali, precisione, giorni di studio di fila, tasso di richiamo degli ultimi 14 giorni, accuratezza per corso e colore, ripassi in arrivo nei prossimi 14 giorni e le linee più difficili. Le più difficili sono quelle che sbagli di più negli ultimi 10 ripassi, non quelle con più errori in totale: una linea che sbagliavi mesi fa e ora sai non compare. Cliccane una per rileggerla.
 
 ## 8. L'area Personale
 

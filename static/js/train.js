@@ -155,7 +155,7 @@ function updateReadModeUI() {
     updateProgress();
 }
 
-// --- RIPASSO: SALTA L'INIZIO GIA' GIOCATO BENE OGGI (opzione in Personalizza) ---
+// --- RIPASSO: SALTA L'INIZIO GIA' GIOCATO BENE OGGI (opzione nel menu del tema) ---
 // Le linee di un corso condividono le prime mosse: ripassandone venti di fila si rigioca venti volte
 // lo stesso tronco. Le tue mosse giocate giuste al primo colpo oggi si ricordano per posizione, e una
 // linea riparte dalla prima tua mossa non ancora fatta oggi (almeno una tocca sempre a te).
@@ -725,6 +725,10 @@ let _lastSpaceTs = 0;   // debounce Spazio: blocca auto-ripetizione e pressioni 
 $(document).on('keydown', function(event) {
     // Mai intercettare scorciatoie mentre si digita in un campo o con un modale aperto
     let tag = (event.target && event.target.tagName) || '';
+    // Esc chiude il menu del tema anche da un campo delle impostazioni che contiene
+    if (event.key === 'Escape' && !document.getElementById('theme-list').hidden && $(event.target).closest('#theme-list').length && tag !== 'SELECT') {
+        event.preventDefault(); toggleThemeMenu(false); $('#theme-btn').focus(); return;
+    }
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(tag) || (event.target && event.target.isContentEditable) || $('#modal-overlay').length) return;
     // Menu tema aperto: Esc chiude, frecce scorrono le voci; dentro il menu nessun'altra scorciatoia
     if (!document.getElementById('theme-list').hidden) {

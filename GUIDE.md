@@ -48,7 +48,7 @@ A few words used throughout:
 - **Line**: one sequence of moves to memorise.
 - **Course** and **chapter**: how lines are grouped.
 - The number at the top right is how many lines are due today.
-- The theme icon offers five colour themes. Repertoire → Appearance lets you change the board, pieces, board size, animation speed and sounds.
+- The theme icon at the top right offers five colour themes and, below them, the settings: board colours, pieces, board size, animation speed, sounds and the review options.
 
 No files yet? On the empty Repertoire page, press "Load an example course" to try the app in a minute.
 
@@ -60,7 +60,9 @@ Go to Repertoire → **Import course (PGN)**.
 2. Choose the PGN file.
 3. Press Load file.
 
-The course takes the file's name. If you import the same lines twice, the duplicates are skipped, so your progress is safe. Lines with illegal moves are skipped and the app tells you how many.
+The course takes the file's name. If you import the same lines twice, the duplicates are skipped, so your progress is safe. Lines with illegal moves are skipped and the app tells you how many. The file can be at most 8 MB.
+
+**Updating a course.** When the author publishes a new version of a course you already have, pick that course in the menu above the file ("Update: …") instead of "New course". Before changing anything the app shows you the differences: new lines, removed lines and unchanged lines. Unchanged lines keep their reviews and stats (and your chapter); if the author changed the comments, they get the new ones. Lines that are no longer in the new version go to the bin, where you can restore them.
 
 A line identical to one you already have in another course (same starting position and same moves) isn't copied: it stays in its course, with its progress, and you review it only once. The app tells you how many there are and which courses they're in, so you know they're missing from the new course. In the editor too, saving a line that already exists in another course tells you which one.
 
@@ -100,7 +102,7 @@ The line then leaves the "to learn" list and comes back in **Review** when it's 
 
 **The list on the left.** In Learn, Review and reading, the list follows your groups, and the next line comes in the order you see: you study one group at a time. In Review the lines most overdue for their interval come first: courses and chapters are in order of urgency, and so are the lines inside each chapter. If you don't finish the list, the ones left are those that can wait.
 
-**New lines per day.** In Repertoire → Appearance you choose how many new lines to learn a day (20 by default, 0 = no limit). Once you reach it, Learn stops and tells you, so you don't get an avalanche of reviews in the following days. **Continue anyway** lifts the limit until tomorrow.
+**New lines per day.** In the theme menu at the top you choose how many new lines to learn a day (20 by default, 0 = no limit). Once you reach it, Learn stops and tells you, so you don't get an avalanche of reviews in the following days. **Continue anyway** lifts the limit until tomorrow.
 
 **Reviewing ahead of time.** Before a tournament, the clock icon on a course or chapter makes its lines reviewable now. The schedule isn't otherwise changed.
 
@@ -110,7 +112,7 @@ The line then leaves the "to learn" list and comes back in **Review** when it's 
 
 **Moves from another line.** If in review you play a move your repertoire has from that position but in another line (or in an author's branch), it isn't a mistake: the app tells you and asks you to try again.
 
-**Skipping what you know.** In Repertoire → Appearance you can turn on "In review, skip the opening you already played correctly today". Lines sharing their first moves then start where they differ.
+**Skipping what you know.** In the theme menu at the top, under Review, you can turn on "Skip the opening you already played correctly today". Lines sharing their first moves then start where they differ.
 
 ## 5. Managing your repertoire
 
@@ -151,6 +153,7 @@ Explore shows your whole repertoire as a tree. Choose the colour and course at t
 - **Continuations in the repertoire**: your moves from this position and how many lines use them.
 - **Coverage gap**: a warning when it's your turn and no move is prepared.
 - **Lines ending here**: click to open them.
+- **Lines from a custom position**: endgames and tactics that start from a FEN can't be reached from the initial position. From the initial position you find them in this list: click one to explore those lines from there; "Back to the initial position" takes you back to the opening tree.
 - **Note**: write your own notes on a position and tag them Key position, Needs analysis or Idea. A note belongs to the position, so it also appears if you reach it by another move order. The same note shows up, and can be edited, while you read a line. The **Position notes** list lives in Repertoire: each note has a thumbnail of the position, a filter by tag, "Open in Explore" and a link to Lichess. Your notes never change the course's comments.
 - **Lichess database**: moves really played, from masters or online games, with filters by year, time control and rating. A tick marks moves in your repertoire; a warning sign marks opponent moves you have no reply to. It shows the share of games your repertoire covers, and model games with masters. This needs the [token](#10-lichess-token).
 - **Lichess analysis (cloud)**: engine evaluation and best lines, when Lichess has them for that position. No token needed.
@@ -158,7 +161,7 @@ Explore shows your whole repertoire as a tree. Choose the colour and course at t
 
 ## 7. Stats
 
-Totals, accuracy, your study streak, recall rate over the last 14 days, accuracy by course and colour, reviews coming up in the next 14 days, and your hardest lines.
+Totals, accuracy, your study streak, recall rate over the last 14 days, accuracy by course and colour, reviews coming up in the next 14 days, and your hardest lines. The hardest are the ones you get wrong most often in your last 10 reviews, not the ones with the most mistakes overall: a line you used to miss months ago and now know doesn't show up. Click one to read it again.
 
 ## 8. The Personal area
 

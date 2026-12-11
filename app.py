@@ -129,10 +129,17 @@ MSG_EN = {
     "Entra": "Enter",
     "Esiste già una variante con questa identica sequenza di mosse, nel corso «%s».": "A line with this exact move sequence already exists, in the course “%s”.",
     "Elemento non trovato nel cestino.": "Item not found in the bin.",
+    "File troppo grande: il limite è %d MB.": "File too large: the limit is %d MB.",
 }
 
 def tr(s):
     return MSG_EN.get(s, s) if current_lang() == 'en' else s
+
+@app.errorhandler(413)
+def too_large(_e):
+    """Upload oltre MAX_CONTENT_LENGTH (un PGN enorme): messaggio col limite, non "errore di comunicazione"."""
+    mb = max(1, -(-app.config['MAX_CONTENT_LENGTH'] // (1024 * 1024)))   # arrotondato in su
+    return jsonify({'success': False, 'error': tr("File troppo grande: il limite è %d MB.") % mb}), 413
 
 def _read_json(path):
     # Prova il file principale, poi il backup .bak se corrotto/mancante
@@ -856,14 +863,23 @@ def import_pgn():
     pgn_text = req.get('pgn')
     if not isinstance(pgn_text, str) or not pgn_text.strip():
         return jsonify({"success": False, "error": tr("PGN mancante o non valido.")}), 400
+    # tree: ogni ramo del PGN = una linea (default: solo la principale)
+    # update: "aggiorna il corso" (nuova versione dello stesso corso), con dry_run per l'anteprima
     out = _import_pgn_text(pgn_text, req.get('course', 'Varie'), req.get('perspective', 'white'),
-                           bool(req.get('tree')))   # tree: ogni ramo del PGN = una linea (default: solo la principale)
-    return jsonify({"success": True, "imported": out['imported'], "skipped": out['skipped'], "already": out['already'],
-                    "elsewhere": out['elsewhere']})
+                           bool(req.get('tree')), update=bool(req.get('update')), dry_run=bool(req.get('dry_run')))
+    res = {"success": True, "imported": out['imported'], "skipped": out['skipped'], "already": out['already'],
+           "elsewhere": out['elsewhere']}
+    if req.get('update'):
+        res.update({k: out[k] for k in ('removed', 'removed_titles', 'annotated', 'courses', 'trash', 'dry_run')})
+    return jsonify(res)
 
-def _import_pgn_text(pgn_text, course_name, perspective, tree, course_override=None):
+def _import_pgn_text(pgn_text, course_name, perspective, tree, course_override=None, update=False, dry_run=False):
     """Importa un PGN (piu' game) nel repertorio. course_override (studi Lichess importati dall'app)
-       vince anche sugli header. -> {imported, skipped, courses: corsi toccati}."""
+       vince anche sugli header. -> {imported, skipped, courses: corsi toccati}.
+       update: il PGN e' una versione nuova dei corsi che tocca. Le linee uguali restano (cadenza e
+       statistiche comprese; commenti e rami dell'autore si aggiornano, titolo e capitolo restano i tuoi),
+       quelle nuove si aggiungono, quelle che nel PGN non ci sono piu' vanno nel cestino (si ripristinano).
+       dry_run: conta soltanto, non salva niente (anteprima delle differenze)."""
     pgn_io = io.StringIO(pgn_text)
     data = load_data()
     courses = []
@@ -884,6 +900,8 @@ def _import_pgn_text(pgn_text, course_name, perspective, tree, course_override=N
     added = set()        # id creati da questo import (un ramo ripetuto nel file non e' un doppione)
     elsewhere = {}       # corso -> linee che c'erano gia' in un ALTRO corso: restano li', qui mancano
     already = 0          # linee che c'erano gia' nello stesso corso (reimport): nessun buco
+    seen = set()         # update: linee del PGN gia' presenti nel corso (restano)
+    annotated = 0        # update: linee uguali con commenti/rami dell'autore cambiati
     while True:
         game = chess.pgn.read_game(pgn_io)
         if game is None: break
@@ -958,6 +976,11 @@ def _import_pgn_text(pgn_text, course_name, perspective, tree, course_override=N
                     elsewhere[where] = elsewhere.get(where, 0) + 1
                 else:
                     already += 1
+                    if update and var_id not in seen:
+                        seen.add(var_id)
+                        if _annotations(data[var_id].get('moves')) != _annotations(moves_data):
+                            annotated += 1
+                            data[var_id] = dict(data[var_id], moves=moves_data)   # stesse mosse: si sostituisce, mai sul posto
             elif var_id not in data:
                 added.add(var_id)
                 data[var_id] = {
@@ -972,10 +995,28 @@ def _import_pgn_text(pgn_text, course_name, perspective, tree, course_override=N
                 }
                 imported += 1
 
-    if imported:
+    removed, trash = {}, None
+    if update:
+        targets = set(courses)
+        removed = {vid: v for vid, v in data.items()
+                   if (v.get('course') or 'Varie') in targets and vid not in seen and vid not in added}
+        if removed and not dry_run:
+            for vid in removed:
+                data.pop(vid)
+            label = ', '.join(sorted(targets))
+            trash = _to_trash('update', label, sorted(targets)[0] if len(targets) == 1 else label, removed)
+    if not dry_run and (imported or annotated or removed):
         save_data(data)
-    return {'imported': imported, 'skipped': skipped, 'already': already, 'courses': courses,
-            'elsewhere': [{'course': c, 'count': n} for c, n in sorted(elsewhere.items(), key=lambda x: -x[1])]}
+    out = {'imported': imported, 'skipped': skipped, 'already': already, 'courses': courses,
+           'elsewhere': [{'course': c, 'count': n} for c, n in sorted(elsewhere.items(), key=lambda x: -x[1])]}
+    if update:
+        out.update({'removed': len(removed), 'annotated': annotated, 'trash': trash, 'dry_run': dry_run,
+                    'removed_titles': sorted(v.get('title') or '' for v in removed.values())[:12]})
+    return out
+
+def _annotations(moves):
+    """Commenti e rami dell'autore di una linea, per capire se una versione nuova li ha cambiati."""
+    return [(m.get('comment') or '', m.get('alts') or []) for m in (moves or [])]
 
 def _node_comment(node):
     """Commento dopo la mossa, compatibile python-chess 1.x (node.comment: str) e 2.x (node.comments: list)."""
@@ -1177,6 +1218,24 @@ def _review_quality(req):
     if errors is None or moves is None or errors < 0 or moves < 0:
         return None
     return quality_from_errors(errors, moves)
+
+HARD_RECENT = 10   # "piu' difficili": conta gli ultimi 10 ripassi, non tutta la storia
+
+def _hardness(st):
+    """Quanto e' difficile una linea ADESSO: errori sugli ultimi ripassi (q < 3), non errori totali,
+       che premiavano le linee vecchie (10 errori in 200 ripassi battevano 3 su 4). Il punteggio
+       errori / (ripassi + 2) smussa i pochi dati: 1 errore su 1 non batte 4 su 6. Senza cronologia
+       (dati vecchi) si usano i totali. None se di recente non ci sono errori."""
+    hist = [h for h in (st.get('history') or []) if isinstance(h, dict) and isinstance(h.get('q'), (int, float))]
+    if hist:
+        recent = hist[-HARD_RECENT:]
+        n, errors = len(recent), sum(1 for h in recent if h['q'] < 3)
+    else:
+        n, errors = st.get('reviews', 0) or 0, st.get('lapses', 0) or 0
+    if not errors or not n:
+        return None
+    return {'errors': errors, 'reviews': n, 'rate': round(100 * errors / n),
+            'score': round(errors / (n + 2), 4), 'lapses': st.get('lapses', 0), 'reviews_total': st.get('reviews', 0)}
 
 def apply_review(v, quality):
     """Una valutazione (0-5) su una scheda (variante o finale): cadenza SM-2 + statistiche."""
@@ -1381,19 +1440,15 @@ def stats():
     upcoming = {}      # 'YYYY-MM-DD' -> conteggio (prossimi 30 gg)
     hardest = []
 
-    for v in data.values():
+    for vid, v in data.items():
         srs = v.get('srs', {})
         st = v.get('stats') or {}
         reviews_total += st.get('reviews', 0)
         correct_total += st.get('correct', 0)
         lapses_total += st.get('lapses', 0)
-        if st.get('lapses', 0) > 0:
-            hardest.append({
-                'title': v.get('title', ''),
-                'course': v.get('course', ''),
-                'lapses': st.get('lapses', 0),
-                'reviews': st.get('reviews', 0)
-            })
+        h = _hardness(st)
+        if h:
+            hardest.append(dict(h, id=vid, title=v.get('title', ''), course=v.get('course', '')))
 
         if mai_studiata(v):
             learn += 1
@@ -1413,7 +1468,7 @@ def stats():
                 key = d.isoformat()
                 upcoming[key] = upcoming.get(key, 0) + 1
 
-    hardest.sort(key=lambda x: x['lapses'], reverse=True)
+    hardest.sort(key=lambda x: (-x['score'], -x['errors']))
     accuracy = round(100 * correct_total / reviews_total) if reviews_total else 0
 
     # A2: breakdown per corso, per colore, e tasso di richiamo (retention) ultimi 14 gg
@@ -1712,13 +1767,18 @@ def _build_index(scope=None, perspective=None):
     if cached is not None:
         return cached
 
-    children, reach, ends = {}, {}, {}
+    children, reach, ends, starts = {}, {}, {}, {}
+    std = chess.STARTING_FEN
     for vid, v in data.items():
         if not in_scope(v, scope):
             continue
         if perspective and (v.get('perspective') or 'white') != perspective:
             continue
         board = _board_for(v)
+        if v.get('startFen'):   # finali, tattiche: dalla posizione iniziale Esplora non le raggiunge mai
+            sf = board.fen()
+            if sf != std:
+                starts.setdefault(sf, []).append(vid)
         persp_white = (v.get('perspective', 'white') == 'white')
         path = []
         for m in v.get('moves', []):
@@ -1755,7 +1815,7 @@ def _build_index(scope=None, perspective=None):
             path.append(uci)
         ends.setdefault(_pos_key(board), []).append(vid)
 
-    result = {'children': children, 'reach': reach, 'ends': ends, 'data': data}
+    result = {'children': children, 'reach': reach, 'ends': ends, 'starts': starts, 'data': data}
     by_filter[fkey] = result
     return result
 
@@ -1766,7 +1826,14 @@ def api_tree():
     perspective = req.get('perspective') if req.get('perspective') in ('white', 'black') else None
     idx = _build_index(course_scope(req.get('course'), req.get('group')), perspective)
 
-    board = chess.Board()
+    # start: FEN di partenza delle linee che non partono dalla posizione iniziale (vedi 'starts')
+    start = req.get('start') if isinstance(req.get('start'), str) and req.get('start').strip() else None
+    try:
+        board = chess.Board(start) if start else chess.Board()
+    except ValueError:
+        board, start = chess.Board(), None
+    if start:
+        start = board.fen()
     applied = []
     for uci in path:
         try:
@@ -1791,8 +1858,15 @@ def api_tree():
     turn = 'w' if board.turn else 'b'
     is_hole = bool(owner and turn == owner and not children and ends)
     note = load_personal()['notes'].get(_note_key(board))
+    starts = []
+    if not start and not applied:   # alla radice: le posizioni di partenza proprie, elencate a parte
+        for sf, vids in idx['starts'].items():
+            first = data.get(vids[0], {})
+            starts.append({'fen': sf, 'count': len(vids), 'title': first.get('title', ''),
+                           'course': first.get('course', ''), 'turn': sf.split(' ')[1]})
+        starts.sort(key=lambda x: (-x['count'], x['course'], x['title']))
     return jsonify({
-        'note': note,
+        'note': note, 'start': start, 'starts': starts[:60], 'starts_count': len(starts),
         'fen': board.fen(), 'turn': turn,
         'ply': len(applied), 'path': applied, 'children': children,
         'ends': ends_info, 'ends_count': len(ends), 'is_hole': is_hole,
