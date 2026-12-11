@@ -103,6 +103,8 @@ MSG_EN = {
     "Esiste già una variante con questa identica sequenza di mosse.": "A line with this exact move sequence already exists.",
     "corso": "course", "%dcapitoli": "%dchapters", "selezione": "selection", "tutto": "all", "albero": "tree",
     "Nome utente non valido.": "Invalid username.",
+    "Link o ID dello studio non valido.": "Invalid study link or ID.",
+    "Nessuna variante da esportare.": "No lines to export.",
     "Account non trovato.": "Account not found.",
     "Avversario non trovato: rianalizzalo.": "Opponent not found: analyse them again.",
     "Avversario non trovato.": "Opponent not found.",
@@ -365,12 +367,16 @@ def import_pgn():
     pgn_text = req.get('pgn')
     if not isinstance(pgn_text, str) or not pgn_text.strip():
         return jsonify({"success": False, "error": tr("PGN mancante o non valido.")}), 400
-    course_name = req.get('course', 'Varie')
-    perspective = req.get('perspective', 'white')
-    tree = bool(req.get('tree'))   # ogni ramo del PGN = una linea (default: solo la principale)
+    out = _import_pgn_text(pgn_text, req.get('course', 'Varie'), req.get('perspective', 'white'),
+                           bool(req.get('tree')))   # tree: ogni ramo del PGN = una linea (default: solo la principale)
+    return jsonify({"success": True, "imported": out['imported'], "skipped": out['skipped']})
 
+def _import_pgn_text(pgn_text, course_name, perspective, tree, course_override=None):
+    """Importa un PGN (piu' game) nel repertorio. course_override (studi Lichess importati dall'app)
+       vince anche sugli header. -> {imported, skipped, courses: corsi toccati}."""
     pgn_io = io.StringIO(pgn_text)
     data = load_data()
+    courses = []
 
     # Passata sui soli header (read_headers salta il parsing delle mosse) per capire dove
     # stanno nome-variante e capitolo in QUESTO file, poi si riavvolge e si importa.
@@ -406,6 +412,8 @@ def import_pgn():
             title = lc_chapter
             hdr_course = hdr_course or (game.headers.get("StudyName") or '').strip() or None
             hdr_chapter = hdr_chapter or lc_chapter
+        if course_override:
+            hdr_course = course_override
 
         # Capitolo: header nostro > header che raggruppa in questo file (es. Black nei PGN
         # Chessable) > deduzione dal titolo.
@@ -447,6 +455,8 @@ def import_pgn():
             moves_hash = hashlib.md5(moves_str.encode()).hexdigest()[:10]
             var_id = f"var_{moves_hash}"
 
+            if (hdr_course or course_name) not in courses:
+                courses.append(hdr_course or course_name)
             if var_id not in data:
                 data[var_id] = {
                     "course": hdr_course or course_name,
@@ -461,7 +471,7 @@ def import_pgn():
                 imported += 1
 
     save_data(data)
-    return jsonify({"success": True, "imported": imported, "skipped": skipped})
+    return {'imported': imported, 'skipped': skipped, 'courses': courses}
 
 def _node_comment(node):
     """Commento dopo la mossa, compatibile python-chess 1.x (node.comment: str) e 2.x (node.comments: list)."""
@@ -1274,12 +1284,18 @@ class _IPv4HTTPS(urllib.request.HTTPSHandler):
         return self.do_open(lambda host, **kw: http.client.HTTPSConnection(host, source_address=('0.0.0.0', 0), **kw),
                             req, context=self._context)
 
-def http_get(url, headers=None, timeout=20):
-    """GET verso i siti esterni, prima in IPv4. Su reti con l'IPv6 rotto (hotspot del telefono, certi
-       router) Python, che non ha il "happy eyeballs" di browser e curl, resterebbe appeso minuti sui
-       tentativi IPv6; e Lichess limita certi indirizzi IPv6 ("una richiesta alla volta"). Senza IPv4
-       (reti solo IPv6) si riprova normale."""
-    req = urllib.request.Request(url, headers=dict({'User-Agent': USER_AGENT}, **(headers or {})))
+def http_get(url, headers=None, timeout=20, data=None, method=None):
+    """Richiesta verso i siti esterni (GET; POST/DELETE con data/method), prima in IPv4. Su reti con
+       l'IPv6 rotto (hotspot del telefono, certi router) Python, che non ha il "happy eyeballs" di
+       browser e curl, resterebbe appeso minuti sui tentativi IPv6; e Lichess limita certi indirizzi
+       IPv6 ("una richiesta alla volta"). Senza IPv4 (reti solo IPv6) si riprova normale.
+       data: dict -> form urlencoded; stringa -> corpo cosi' com'e'."""
+    if data is None:
+        body = None
+    else:
+        body = (urllib.parse.urlencode(data) if isinstance(data, dict) else data).encode('utf-8')
+    req = urllib.request.Request(url, data=body, method=method,
+                                 headers=dict({'User-Agent': USER_AGENT}, **(headers or {})))
     try:
         return urllib.request.build_opener(_IPv4HTTPS(context=_SSL_CTX)).open(req, timeout=timeout)
     except urllib.error.HTTPError:
@@ -1503,6 +1519,64 @@ def _save_line(req):
             "extended": extended}, 200
 
 # ===== Export PGN (backup / condivisione): ricostruisce il PGN da moves+comment =====
+def _export_selected(course=None, group=None, chapters=(), ids=()):
+    """Le varianti (con mosse) da esportare: corso o gruppo, capitoli, oppure id scelti a mano."""
+    sel = course_scope(course, group)
+    out = []
+    for vid, v in load_data().items():
+        if ids and vid not in ids:
+            continue
+        if not in_scope(v, sel):
+            continue
+        if chapters and (v.get('chapter') or 'Generale') not in chapters:
+            continue
+        if v.get('moves'):
+            out.append(v)
+    return out
+
+def _start_board(fen):
+    try:
+        return chess.Board(fen) if fen else chess.Board()
+    except Exception:
+        return None
+
+def _export_groups(selected, one_chapter=False):
+    """Varianti raggruppate per (corso, capitolo, startFen): un albero PGN ha UNA sola posizione
+       iniziale, quindi start diversi restano game separati. Con one_chapter il capitolo esce dalla
+       chiave: un solo albero per corso. -> [((corso, capitolo, fen), [varianti])], in ordine."""
+    groups = {}
+    for v in selected:
+        key = ((v.get('course') or 'Varie'),
+               (v.get('course') or 'Varie') if one_chapter else (v.get('chapter') or 'Generale'),
+               v.get('startFen') or '')
+        groups.setdefault(key, []).append(v)
+    return list(groups.items())
+
+def _tree_game(vs, start_fen, strip):
+    """Le varianti fuse in UN game ad albero (prefissi condivisi, rami sulle mosse diverse); la linea
+       piu' lunga e' la principale. Senza strip, su ogni mossa il primo commento non vuoto."""
+    root = _start_board(start_fen)
+    if root is None:
+        start_fen, root = None, chess.Board()
+    game = chess.pgn.Game()
+    if start_fen:
+        game.setup(root)
+    for v in sorted(vs, key=lambda x: -len(x.get('moves') or [])):
+        node = game
+        board = root.copy()
+        for m in (v.get('moves') or []):
+            try:
+                mv = chess.Move.from_uci(m.get('uci', ''))
+            except Exception:
+                break
+            if mv and mv not in board.legal_moves:   # le mosse nulle "--" passano
+                break
+            node = node.variation(mv) if node.has_variation(mv) else node.add_variation(mv)
+            if not strip and m.get('comment') and not _node_comment(node):
+                _set_node_comment(node, m['comment'])   # 1o commento non vuoto sulla mossa condivisa
+            board.push(mv)
+    return game
+
 @app.route('/api/export', methods=['GET'])
 def export_pgn():
     """Esporta repertorio / corso / capitolo / varianti scelte come PGN scaricabile.
@@ -1517,50 +1591,17 @@ def export_pgn():
        tutto il corso finisce in UN unico albero/capitolo."""
     course = request.args.get('course') or None
     group = _norm_group(request.args.get('group'))
-    sel = course_scope(course, group)
     chapters = set(x for x in request.args.getlist('chapter') if x)   # ripetibile: piu' capitoli
     ids = set(x for x in (request.args.get('ids') or '').split(',') if x)
     strip = request.args.get('strip') in ('1', 'true', 'yes')
     one_chapter = request.args.get('onechapter') in ('1', 'true', 'yes')
     merge = one_chapter or request.args.get('merge') in ('1', 'true', 'yes')
-    data = load_data()
-
-    # 1) filtra le varianti richieste (con mosse)
-    selected = []
-    for vid, v in data.items():
-        if ids and vid not in ids:
-            continue
-        if not in_scope(v, sel):
-            continue
-        if chapters and (v.get('chapter') or 'Generale') not in chapters:
-            continue
-        if not (v.get('moves') or []):
-            continue
-        selected.append(v)
-
-    def _start_board(fen):
-        try:
-            return chess.Board(fen) if fen else chess.Board()
-        except Exception:
-            return None
+    selected = _export_selected(course, group, chapters, ids)
 
     games = []
     if merge:
-        # Raggruppa per (corso, capitolo, startFen): un albero PGN ha UNA sola
-        # posizione iniziale, quindi start diversi restano game separati.
-        # Con one_chapter il capitolo esce dalla chiave: un solo albero per corso.
-        groups = {}
-        for v in selected:
-            key = ((v.get('course') or 'Varie'),
-                   (v.get('course') or 'Varie') if one_chapter else (v.get('chapter') or 'Generale'),
-                   v.get('startFen') or '')
-            groups.setdefault(key, []).append(v)
-        for (gcourse, gchap, gfen), vs in groups.items():
-            start_fen = gfen or None
-            root = _start_board(start_fen)
-            if root is None:
-                start_fen, root = None, chess.Board()
-            game = chess.pgn.Game()
+        for (gcourse, gchap, gfen), vs in _export_groups(selected, one_chapter):
+            game = _tree_game(vs, gfen or None, strip)
             game.headers['Event'] = gchap        # il capitolo nomina il capitolo-studio Lichess
             game.headers['Site'] = 'openrepertoire'
             game.headers['White'] = gcourse
@@ -1570,23 +1611,6 @@ def export_pgn():
                 game.headers['Course'] = gcourse
                 game.headers['Chapter'] = gchap
                 game.headers['Perspective'] = vs[0].get('perspective') or 'white'
-            if start_fen:
-                game.setup(root)
-            # linea piu lunga come principale (backbone), poi le altre si diramano
-            for v in sorted(vs, key=lambda x: -len(x.get('moves') or [])):
-                node = game
-                board = chess.Board(start_fen) if start_fen else chess.Board()
-                for m in (v.get('moves') or []):
-                    try:
-                        mv = chess.Move.from_uci(m.get('uci', ''))
-                    except Exception:
-                        break
-                    if mv and mv not in board.legal_moves:   # le mosse nulle "--" passano
-                        break
-                    node = node.variation(mv) if node.has_variation(mv) else node.add_variation(mv)
-                    if not strip and m.get('comment') and not _node_comment(node):
-                        _set_node_comment(node, m['comment'])   # 1o commento non vuoto sulla mossa condivisa
-                    board.push(mv)
             games.append(str(game))
     else:
         for v in selected:
@@ -1631,6 +1655,256 @@ def export_pgn():
     return Response(pgn_text, mimetype='application/x-chess-pgn',
                     headers={'Content-Disposition': 'attachment; filename="%s"' % fname,
                              'X-Export-Count': str(len(games))})
+
+# ===== Studi Lichess: importa i tuoi studi come corsi, esporta un corso in uno studio nuovo =====
+# API di Lichess (verificate sul sorgente di lila): POST /api/study crea lo studio (con un capitolo vuoto),
+# POST /api/study/{id}/import-pgn aggiunge un capitolo per game (initial=true toglie quello vuoto), GET
+# /api/study/by/{utente} elenca gli studi (NDJSON), GET /api/study/{id}.pgn li esporta. Gli studi privati
+# vogliono un token col permesso study:read, scriverli study:write; un token SENZA quel permesso fa
+# rifiutare la richiesta (403), quindi senza study:read si chiede da anonimi (solo studi pubblici).
+# Limiti di Lichess: 64 capitoli per studio, 3000 mosse e 100 kB di PGN per capitolo, 30 studi al giorno.
+LICHESS_HOST = 'https://lichess.org'
+STUDY_MAX_CHAPTERS = 64
+STUDY_MAX_NODES = 2900      # mosse per capitolo (Lichess: 3000)
+STUDY_MAX_PGN = 90000       # caratteri per capitolo (Lichess: 100 000)
+STUDY_BATCH_PGN = 300000    # caratteri per richiesta di import (Lichess accetta corpi fino a 512 KiB)
+STUDY_ID_RE = re.compile(r'^(?:https?://)?(?:[a-z]+\.)?(?:lichess\.org/study/)?([A-Za-z0-9]{8})(?:[/?#].*)?$')
+STUDY_SCOPE_URL = (LICHESS_HOST + '/account/oauth/token/create?scopes[]=study:read&scopes[]=study:write'
+                   '&description=openrepertoire')
+_token_info_cache = {}
+
+def lichess_api(path, token=None, data=None, method=None, accept='application/json', timeout=30):
+    """Chiamata a lichess.org -> risposta (da usare con `with`). Gli errori HTTP salgono."""
+    headers = {'Accept': accept}
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    return http_get(LICHESS_HOST + path, headers, timeout=timeout, data=data, method=method)
+
+def _study_error(e):
+    """Come _net_error, ma 403 qui vuol dire che al token manca il permesso sugli studi."""
+    if isinstance(e, urllib.error.HTTPError) and e.code == 403:
+        return 'no_scope'
+    return _net_error(e)
+
+def lichess_token_info(token):
+    """-> ({user, scopes}, None) per il token, ({}, None) se Lichess non lo riconosce, (None, errore) se
+       non risponde. POST /api/token/test (corpo: il token) non vuole autenticazione. In cache."""
+    if not token:
+        return {}, None
+    if token in _token_info_cache:
+        return _token_info_cache[token], None
+    try:
+        with http_get(LICHESS_HOST + '/api/token/test', {'Content-Type': 'text/plain', 'Accept': 'application/json'},
+                      timeout=15, data=token, method='POST') as r:
+            body = json.loads(r.read().decode('utf-8'))
+    except Exception as e:
+        return None, _net_error(e)
+    t = body.get(token) if isinstance(body, dict) else None
+    info = {}
+    if isinstance(t, dict):
+        sc = t.get('scopes') or ''
+        sc = sc.split(',') if isinstance(sc, str) else sc
+        info = {'user': t.get('userId') or '', 'scopes': sorted(x.strip() for x in sc if x and x.strip())}
+    _token_info_cache[token] = info
+    return info, None
+
+def _study_token(scope):
+    """(token, info, errore): il token solo se ha il permesso `scope`, altrimenti None (richiesta anonima)."""
+    tok = lichess_token()
+    info, err = lichess_token_info(tok)
+    if info is None:
+        return None, {}, err
+    return (tok if scope in (info.get('scopes') or []) else None), info, None
+
+def study_id_from(s):
+    m = STUDY_ID_RE.match((s or '').strip())
+    return m.group(1) if m else None
+
+@app.route('/api/lichess/account', methods=['GET'])
+def lichess_account():
+    """Il token salvato: di chi e', e se puo' leggere/scrivere gli studi (il token resta sul server)."""
+    tok = lichess_token()
+    if not tok:
+        return jsonify({'present': False, 'scope_url': STUDY_SCOPE_URL})
+    info, err = lichess_token_info(tok)
+    if info is None:
+        return jsonify({'present': True, 'error': err, 'scope_url': STUDY_SCOPE_URL})
+    sc = info.get('scopes') or []
+    return jsonify({'present': True, 'valid': bool(info), 'user': info.get('user') or '',
+                    'read': 'study:read' in sc, 'write': 'study:write' in sc, 'scope_url': STUDY_SCOPE_URL})
+
+@app.route('/api/lichess/studies', methods=['GET'])
+def lichess_studies():
+    """Gli studi dell'utente del token (o di ?user=), i piu' recenti prima. Senza study:read solo i pubblici."""
+    tok, info, err = _study_token('study:read')
+    if err:
+        return jsonify({'success': False, 'error': err})
+    user = (request.args.get('user') or info.get('user') or '').strip()
+    if not USER_RE.fullmatch(user):
+        return jsonify({'success': False, 'error': 'no_token' if not info else tr('Nome utente non valido.')})
+    out = []
+    try:
+        with lichess_api('/api/study/by/%s' % urllib.parse.quote(user), tok, accept='application/x-ndjson') as r:
+            for raw in r:
+                raw = raw.strip()
+                if raw:
+                    s = json.loads(raw)
+                    out.append({'id': s.get('id'), 'name': s.get('name') or '', 'updated': s.get('updatedAt') or 0})
+                    if len(out) >= 300:
+                        break
+    except Exception as e:
+        return jsonify({'success': False, 'error': _study_error(e)})
+    out.sort(key=lambda s: -(s['updated'] or 0))
+    return jsonify({'success': True, 'user': user, 'private': bool(tok), 'studies': out})
+
+def _fetch_study_pgn(sid, tok, job=None):
+    """Il PGN di tutto lo studio (un game per capitolo). Lichess lo manda a pezzi, un capitolo alla volta."""
+    q = urllib.parse.urlencode({'clocks': 'false', 'comments': 'true', 'variations': 'true', 'orientation': 'true'})
+    parts, n = [], 0
+    with lichess_api('/api/study/%s.pgn?%s' % (sid, q), tok, accept='application/x-chess-pgn', timeout=60) as r:
+        for raw in r:
+            line = raw.decode('utf-8', 'replace')
+            parts.append(line)
+            if line.startswith('[Event '):
+                n += 1
+                _tick(job, n)
+    return ''.join(parts)
+
+@app.route('/api/lichess/study_import', methods=['POST'])
+def lichess_study_import():
+    """Uno studio Lichess (link o id) diventa un corso, in background: risponde col job da seguire.
+       course vuoto = il nome dello studio; perspective 'auto' = l'orientamento di ogni capitolo;
+       tree (di serie) = ogni ramo e' una linea. Le linee gia' presenti non si duplicano."""
+    req = request.get_json(silent=True) or {}
+    sid = study_id_from(req.get('study'))
+    if not sid:
+        return jsonify({'success': False, 'error': tr('Link o ID dello studio non valido.')}), 400
+    course = (req.get('course') or '').strip()[:120] or None
+    perspective = req.get('perspective') if req.get('perspective') in ('white', 'black', 'auto') else 'auto'
+    tree = req.get('tree') is not False
+
+    def run(job):
+        tok, _, err = _study_token('study:read')
+        if err:
+            return {'success': False, 'error': err}
+        try:
+            text = _fetch_study_pgn(sid, tok, job)
+        except Cancelled:
+            return {'success': False, 'error': 'cancelled'}
+        except Exception as e:
+            return {'success': False, 'error': _study_error(e)}
+        if not text.strip():
+            return {'success': False, 'error': 'not_found'}
+        out = _import_pgn_text(text, course or 'Varie', perspective, tree, course_override=course)
+        out.update({'success': True, 'study': sid})
+        return out
+    job = _start_job('study_import', sid, run)
+    return jsonify({'success': True, 'job': _job_view(job)})
+
+def _study_parts(vs):
+    """Divide le varianti di un capitolo in pezzi che stanno in un capitolo di studio (mosse e
+       dimensione). Ordinate per mosse: le linee vicine condividono l'inizio e restano insieme."""
+    parts, cur, nodes, size = [], [], set(), 0
+    for v in sorted(vs, key=lambda x: [m.get('uci') or '' for m in x.get('moves') or []]):
+        moves = v.get('moves') or []
+        ucis = tuple(m.get('uci') or '' for m in moves)
+
+        def cost(have):
+            new = [i for i in range(len(ucis)) if ucis[:i + 1] not in have]
+            return new, sum(12 + len(moves[i].get('comment') or '') for i in new)
+        new, add = cost(nodes)
+        if cur and (len(nodes) + len(new) > STUDY_MAX_NODES or size + add > STUDY_MAX_PGN):
+            parts.append(cur)
+            cur, nodes, size = [], set(), 0
+            new, add = cost(nodes)
+        cur.append(v)
+        nodes.update(ucis[:i + 1] for i in new)
+        size += add
+    if cur:
+        parts.append(cur)
+    return parts
+
+def _study_chapters(selected, one_chapter, strip):
+    """[(nome capitolo, PGN)]: un capitolo per capitolo del corso (o per corso, con one_chapter), ad
+       albero come l'export "unisci"; ChapterName e Orientation dicono a Lichess nome e scacchiera."""
+    out = []
+    for (gcourse, gchap, gfen), vs in _export_groups(selected, one_chapter):
+        parts = _study_parts(vs)
+        for i, part in enumerate(parts):
+            name = (gchap if len(parts) == 1 else '%s (%d)' % (gchap, i + 1))[:100]
+            game = _tree_game(part, gfen or None, strip)
+            game.headers['Event'] = name
+            game.headers['Site'] = 'openrepertoire'
+            game.headers['White'] = gcourse
+            game.headers['Black'] = name
+            game.headers['Result'] = '*'
+            game.headers['ChapterName'] = name
+            game.headers['Orientation'] = part[0].get('perspective') or 'white'
+            out.append((name, str(game)))
+    return out
+
+def _study_batches(chapters):
+    """Capitoli -> richieste di import non troppo grosse."""
+    batch, size = [], 0
+    for name, text in chapters:
+        if batch and size + len(text) > STUDY_BATCH_PGN:
+            yield batch
+            batch, size = [], 0
+        batch.append(text)
+        size += len(text)
+    if batch:
+        yield batch
+
+def _export_study(chapters, base, visibility, tok, job=None):
+    """Crea gli studi (piu' di uno se i capitoli superano i 64) e ci carica i capitoli."""
+    chunks = [chapters[i:i + STUDY_MAX_CHAPTERS] for i in range(0, len(chapters), STUDY_MAX_CHAPTERS)]
+    studies, done = [], 0
+    try:
+        for n, chunk in enumerate(chunks):
+            name = base if len(chunks) == 1 else '%s (%d/%d)' % (base[:90], n + 1, len(chunks))
+            form = {'name': name[:100], 'visibility': visibility, 'computer': 'everyone', 'explorer': 'everyone',
+                    'cloneable': 'everyone', 'shareable': 'everyone', 'chat': 'member', 'sticky': 'false'}
+            with lichess_api('/api/study', tok, data=form, method='POST') as r:
+                sid = json.loads(r.read().decode('utf-8'))['id']
+            studies.append({'id': sid, 'name': name[:100], 'url': LICHESS_HOST + '/study/' + sid})
+            for i, batch in enumerate(_study_batches(chunk)):
+                form = {'pgn': '\n\n\n'.join(batch), 'initial': 'true' if i == 0 else 'false', 'sticky': 'false'}
+                with lichess_api('/api/study/%s/import-pgn' % sid, tok, data=form, method='POST', timeout=120) as r:
+                    res = json.loads(r.read().decode('utf-8'))
+                done += len(res.get('chapters') or [])
+                _tick(job, done)
+                if res.get('error'):
+                    return {'success': bool(done), 'studies': studies, 'chapters': done, 'total': len(chapters),
+                            'error': str(res['error'])[:200]}
+    except Cancelled:
+        return {'success': bool(done), 'studies': studies, 'chapters': done, 'total': len(chapters), 'error': 'cancelled'}
+    except Exception as e:
+        return {'success': bool(done), 'studies': studies, 'chapters': done, 'total': len(chapters), 'error': _study_error(e)}
+    return {'success': True, 'studies': studies, 'chapters': done, 'total': len(chapters)}
+
+@app.route('/api/lichess/study_export', methods=['POST'])
+def lichess_study_export():
+    """Corso / capitoli / varianti scelte (stessa selezione dell'export PGN) -> uno studio Lichess nuovo,
+       in background. visibility: private (di serie), unlisted, public. strip: senza commenti."""
+    req = request.get_json(silent=True) or {}
+    course = (req.get('course') or '').strip() or None
+    group = _norm_group(req.get('group'))
+    chapters = req.get('chapters') if isinstance(req.get('chapters'), list) else []
+    chapters = set(x for x in chapters if isinstance(x, str) and x)
+    ids = set(x for x in str(req.get('ids') or '').split(',') if x)
+    visibility = req.get('visibility') if req.get('visibility') in ('private', 'unlisted', 'public') else 'private'
+    selected = _export_selected(course, group, chapters, ids)
+    if not selected:
+        return jsonify({'success': False, 'error': tr('Nessuna variante da esportare.')})
+    tok, info, err = _study_token('study:write')
+    if err:
+        return jsonify({'success': False, 'error': err})
+    if not tok:
+        return jsonify({'success': False, 'error': 'no_scope' if info else 'no_token', 'scope_url': STUDY_SCOPE_URL})
+    chs = _study_chapters(selected, bool(req.get('onechapter')), bool(req.get('strip')))
+    base = (req.get('name') or '').strip() or course or (group or '').split('/')[-1] or 'OpenRepertoire'
+    job = _start_job('study_export', base, lambda j: _export_study(chs, base[:100], visibility, tok, j))
+    return jsonify({'success': True, 'job': _job_view(job), 'chapters': len(chs)})
 
 # =====================================================================================
 # ===== AREA PERSONALE: le tue partite, l'avversario, i finali (dati in personal.json) =====
@@ -2200,11 +2474,10 @@ def _games_tree(games, path, rep_color, ckey=None):
             break
         applied.append(u)
     moves = _games_index(games, ckey).get((len(applied), _pos_key(board))) or {}
-    kids = _build_index(None, rep_color)['children'].get(_pos_key(board)) or {}
     return {'fen': board.fen(), 'path': applied, 'turn': 'w' if board.turn else 'b',
             'mine': board.turn == (rep_color == 'white'),
             'moves': sorted((dict(m) for m in moves.values()), key=lambda m: -m['games']),
-            'rep': [{'uci': x, 'san': c['san']} for x, c in kids.items() if x != '0000']}
+            'rep': _rep_moves(board, rep_color)}
 
 def _opponent_report(games, my_color):
     """L'avversario col colore opposto al mio: dove le sue partite escono dal MIO repertorio
@@ -2218,7 +2491,6 @@ def _opponent_report(games, my_color):
         if fam:
             openings[fam] = openings.get(fam, 0) + 1
     idx = _build_index(None, my_color)
-    data = idx['data']
     cov = {'covered': 0, 'exit': 0, 'dev': 0, 'out': 0}
     exits, reached = {}, {}
     for g in sorted(gs, key=lambda x: -(x.get('ts') or 0)):
@@ -2236,11 +2508,16 @@ def _opponent_report(games, my_color):
             b['pts'] = b.get('pts', 0.0) + _points(g.get('result'))   # i punti sono suoi
             if len(b['games']) < 5:
                 b['games'].append(_game_brief(g))
-    # Linee da ripassare: dalle posizioni del mio repertorio dove le sue partite arrivano piu' spesso e
-    # piu' a fondo. Dove la mia preparazione finisce, le linee che finiscono li'; altrove le piu' corte.
     for b in exits.values():
         _score_fields(b)
-    lines, seen = [], set()
+    return {'games': len(gs), 'score': score, 'coverage': cov,
+            'openings': [{'name': n, 'count': c} for n, c in sorted(openings.items(), key=lambda kv: -kv[1])[:6]],
+            'exits': sorted(exits.values(), key=lambda b: (-b['count'], b['ply']))[:40], 'lines': _review_lines(idx, reached)}
+
+def _review_lines(idx, reached):
+    """Linee da ripassare: dalle posizioni del mio repertorio dove le sue partite arrivano piu' spesso e
+       piu' a fondo. Dove la mia preparazione finisce, le linee che finiscono li'; altrove le piu' corte."""
+    data, lines, seen = idx['data'], [], set()
     for k, (cnt, ply) in sorted(reached.items(), key=lambda kv: -(kv[1][0] * (kv[1][1] + 1))):
         for vid in ((idx['ends'].get(k) or [])[:3] or _lines_through(idx, k, 2)):
             if vid in seen or vid not in data:
@@ -2250,9 +2527,7 @@ def _opponent_report(games, my_color):
                           'count': cnt, 'ply': ply})
         if len(lines) >= 25:
             break
-    return {'games': len(gs), 'score': score, 'coverage': cov,
-            'openings': [{'name': n, 'count': c} for n, c in sorted(openings.items(), key=lambda kv: -kv[1])[:6]],
-            'exits': sorted(exits.values(), key=lambda b: (-b['count'], b['ply']))[:40], 'lines': lines[:25]}
+    return lines[:25]
 
 def _accounts_arg(v):
     """account: una chiave 'sito:utente', piu' chiavi separate da virgola o una lista; vuoto = tutti."""
@@ -2308,7 +2583,8 @@ def _start_job(kind, key, fn):
     return job
 
 def _job_view(job):
-    return {'id': job['id'], 'state': job['state'], 'count': job['count'], 'result': job['result']}
+    return {'id': job['id'], 'state': job['state'], 'count': job['count'], 'phase': job.get('phase'),
+            'result': job['result']}
 
 @app.route('/api/jobs/<jid>', methods=['GET'])
 def job_status(jid):
@@ -2338,7 +2614,7 @@ def personal_state():
     return jsonify({'accounts': sorted(gd['accounts'].values(), key=lambda a: (a['site'], a['user'])),
                     'games': len(gd['games']), 'by_color': by_color, 'by_speed': by_speed, 'jobs': running,
                     'opponents': [{'key': k, 'name': o.get('name'), 'site': o.get('site'), 'n': len(o.get('games') or []),
-                                   'fetched': o.get('fetched')} for k, o in opps]})
+                                   'fetched': o.get('fetched'), 'also': o.get('also')} for k, o in opps]})
 
 SYNC_NEW_CAP = 3000   # partite nuove in un aggiornamento: oltre, last_ts non avanza e il prossimo continua
 
@@ -2527,66 +2803,329 @@ def _fetch_opponent(site, user, n, refresh, job=None):
             have = set(g.get('id') for g in recs)
             games = sorted(recs + [g for g in old.get('games') or [] if g.get('id') not in have],
                            key=lambda g: -(g.get('ts') or 0))[:OPP_CAP]
+        also = (gd['opponents'].get(key) or {}).get('also')
         gd['opponents'][key] = {'site': site, 'user': user.lower(), 'name': user, 'games': games,
                                 'fetched': datetime.now().isoformat(timespec='seconds')}
+        if also:
+            gd['opponents'][key]['also'] = also
         for k in sorted(gd['opponents'], key=lambda k: gd['opponents'][k].get('fetched') or '')[:-MAX_OPPONENTS]:
             del gd['opponents'][k]
         save_games(gd)
     return {'success': True, 'added': len(recs), 'count': len(games), 'error': err}
 
+def _opp_accounts(req):
+    """L'avversario: un account, o due (lo stesso giocatore su Lichess e Chess.com) -> [(sito, utente, n)].
+       None se un nome non e' valido."""
+    a = _fetch_args(req)
+    if not a:
+        return None
+    out = [a]
+    if (req.get('user2') or '').strip():
+        b = _fetch_args({'site': req.get('site2'), 'user': req.get('user2'), 'max': req.get('max')})
+        if not b:
+            return None
+        if (b[0], b[1].lower()) != (a[0], a[1].lower()):
+            out.append(b)
+    return out
+
+def _opp_keys(v):
+    """'lichess:rossi' o 'lichess:rossi,chesscom:rossi78' -> tupla di chiavi."""
+    return tuple(x for x in str(v or '').split(',') if ':' in x)[:2]
+
+def _link_opponents(keys):
+    """Due account dello stesso avversario restano collegati: si riaprono e si dimenticano insieme."""
+    if len(keys) != 2:
+        return
+    with _games_lock:
+        gd = load_games()
+        a, b = (gd['opponents'].get(k) for k in keys)
+        if a and b and (a.get('also') != keys[1] or b.get('also') != keys[0]):
+            for k, other in ((keys[0], keys[1]), (keys[1], keys[0])):
+                old = gd['opponents'][k].get('also')
+                if old and old != other and old in gd['opponents']:
+                    gd['opponents'][old].pop('also', None)   # un account ha un solo gemello
+                gd['opponents'][k]['also'] = other
+            save_games(gd)
+
 @app.route('/api/opponent/scan', methods=['POST'])
 def opponent_scan():
-    """L'avversario contro il mio repertorio. Se le sue partite non sono salvate (o refresh) parte il
-       download in background e la risposta e' il job: finito quello, il client richiama senza refresh."""
+    """L'avversario contro il mio repertorio, anche con due account (site2/user2: lo stesso giocatore
+       sull'altro sito, un resoconto solo). Se mancano partite (o refresh) partono i download in
+       background e la risposta sono i job: finiti quelli, il client richiama senza refresh."""
     req = request.get_json(silent=True) or {}
-    args = _fetch_args(req)
-    if not args:
+    accs = _opp_accounts(req)
+    if not accs:
         return jsonify({'success': False, 'error': tr('Nome utente non valido.')}), 400
-    site, user, n = args
     my_color = _color_arg(req.get('color'))
-    key = site + ':' + user.lower()
-    o = load_games()['opponents'].get(key)
-    if not o or req.get('refresh'):
-        refresh = bool(o)
-        job = _start_job('opponent', key, lambda j: _fetch_opponent(site, user, n, refresh, j))
-        return jsonify({'success': True, 'job': _job_view(job)})
+    keys = tuple(site + ':' + user.lower() for site, user, _ in accs)
+    opps = load_games()['opponents']
+    todo = [a for a, k in zip(accs, keys) if req.get('refresh') or k not in opps]
+    if todo:
+        jobs = []
+        for site, user, n in todo:
+            k = site + ':' + user.lower()
+            jobs.append(_job_view(_start_job('opponent', k, lambda j, s=site, u=user, n=n, r=k in opps:
+                                                    _fetch_opponent(s, u, n, r, j))))
+        return jsonify({'success': True, 'job': jobs[0], 'jobs': jobs})
+    _link_opponents(keys)
+    os_ = [load_games()['opponents'][k] for k in keys]
     f = _filter_args(req)
-    ckey = ('opp', _file_sig(GAMES_FILE), _file_sig(DATA_FILE), key, my_color, _filter_key(f))
+    ckey = ('opp', _file_sig(GAMES_FILE), _file_sig(DATA_FILE), keys, my_color, _filter_key(f))
 
     def build():
-        gs, unknown = _apply_filters(o['games'], f)
+        gs, unknown = _apply_filters([g for o in os_ for g in o.get('games') or []], f)
         r = _opponent_report(gs, my_color)
         r['rated_unknown'] = unknown
         return r
     rep = dict(_cached_report(ckey, build))
-    rep.update({'success': True, 'key': key, 'name': o.get('name'), 'site': site, 'fetched': o.get('fetched'),
-                'total': len(o['games'])})
+    rep.update({'success': True, 'key': ','.join(keys), 'name': ' / '.join(o.get('name') or '' for o in os_),
+                'site': os_[0].get('site'), 'fetched': min(o.get('fetched') or '' for o in os_),
+                'accounts': [{'key': k, 'site': o.get('site'), 'name': o.get('name'), 'n': len(o.get('games') or [])}
+                             for k, o in zip(keys, os_)],
+                'total': sum(len(o.get('games') or []) for o in os_)})
     return jsonify(rep)
 
 @app.route('/api/opponent/tree', methods=['POST'])
 def opponent_tree():
     req = request.get_json(silent=True) or {}
-    key = req.get('key')
+    keys = _opp_keys(req.get('key'))
     my_color = _color_arg(req.get('color'))
     f = _filter_args(req)
-    ckey = ('opp', _file_sig(GAMES_FILE), key, my_color, _filter_key(f))
+    ckey = ('opp', _file_sig(GAMES_FILE), keys, my_color, _filter_key(f))
     path = req.get('path') if isinstance(req.get('path'), list) else []
-    if ckey not in _gidx_cache and key not in load_games()['opponents']:
+    opps = load_games()['opponents'] if ckey not in _gidx_cache else None
+    if not keys or (opps is not None and any(k not in opps for k in keys)):
         return jsonify({'error': tr('Avversario non trovato: rianalizzalo.')}), 404
     opp_color = 'black' if my_color == 'white' else 'white'
-    games = lambda: _apply_filters([g for g in (load_games()['opponents'].get(key) or {}).get('games') or []
-                                    if g.get('color') == opp_color], f)[0]
+
+    def games():
+        od = load_games()['opponents']
+        return _apply_filters([g for k in keys for g in (od.get(k) or {}).get('games') or []
+                               if g.get('color') == opp_color], f)[0]
     return jsonify(_games_tree(games, path, my_color, ckey))
 
 @app.route('/api/opponent/remove', methods=['POST'])
 def opponent_remove():
-    key = (request.get_json(silent=True) or {}).get('key')
+    keys = _opp_keys((request.get_json(silent=True) or {}).get('key'))
     with _games_lock:
         gd = load_games()
-        if gd['opponents'].pop(key, None) is None:
+        gone = [k for k in keys if gd['opponents'].pop(k, None) is not None]
+        if not gone:
             return jsonify({'success': False, 'error': tr('Avversario non trovato.')}), 404
+        for o in gd['opponents'].values():
+            if o.get('also') in gone:
+                o.pop('also', None)
         save_games(gd)
     return jsonify({'success': True})
+
+# ----- Avversario su Lichess con l'explorer per giocatore: tutta la sua storia, senza scaricare -----
+# explorer.lichess.org/player (lila-openingexplorer) risponde in NDJSON: indicizza le partite del giocatore
+# su richiesta, manda subito quello che ha e poi aggiornamenti finche' non ha finito (righe vuote per
+# tenere viva la connessione). Vuole il token, come il resto dell'explorer. L'ultima riga e' la piu'
+# completa; i risultati completi vanno in cache, quelli parziali no.
+PLAYER_WALK_MAX = 40     # posizioni interrogate per il resoconto (una richiesta ciascuna)
+_player_cache = {}
+
+def _explorer_filters(f):
+    """Filtri del resoconto -> parametri dell'explorer per giocatore (speeds, modes, since)."""
+    speeds, months, rated = f
+    p = {}
+    if speeds:
+        p['speeds'] = ','.join(('ultraBullet,bullet' if s == 'bullet' else s) for s in speeds)
+    if rated:
+        p['modes'] = 'rated'
+    if months:
+        p['since'] = (datetime.now() - timedelta(days=months * 30.44)).strftime('%Y-%m')
+    return p
+
+def player_explorer(user, color, play, f, token, budget=10.0, job=None):
+    """Le partite di `user` col colore `color` dalla posizione dopo `play` (UCI dall'inizio).
+       -> (json, completo, errore). Legge lo stream al massimo `budget` secondi: se Lichess sta ancora
+       indicizzando torna il parziale (completo=False). job: avanzamento = partite viste finora."""
+    params = dict({'player': user, 'color': color, 'play': ','.join(play), 'recentGames': 0, 'moves': 30},
+                  **_explorer_filters(f))
+    url = EXPLORER_HOST + 'player?' + urllib.parse.urlencode(params)
+    if url in _player_cache:
+        return _player_cache[url], True, None
+    last, done, t0 = None, False, time.time()
+    try:
+        with http_get(url, {'Authorization': 'Bearer ' + token, 'Accept': 'application/x-ndjson'},
+                      timeout=max(5, min(budget, 30))) as r:
+            for raw in r:
+                raw = raw.strip()
+                if raw:
+                    last = json.loads(raw)
+                    _tick(job, last.get('white', 0) + last.get('draws', 0) + last.get('black', 0))
+                if time.time() - t0 > budget:
+                    break
+            else:
+                done = True
+    except Cancelled:
+        raise
+    except Exception as e:
+        if last is None:
+            return None, False, _net_error(e)
+    if last is None:
+        last = {'white': 0, 'draws': 0, 'black': 0, 'moves': []}
+    if done:
+        if len(_player_cache) > 600:
+            _player_cache.clear()
+        _player_cache[url] = last
+    return last, done, None
+
+def _explorer_moves(board, body):
+    """Mosse dell'explorer con l'UCI standard (l'explorer scrive l'arrocco re->torre, e1h1)."""
+    out = []
+    for m in (body or {}).get('moves') or []:
+        try:
+            u = board.parse_san(m.get('san') or '').uci()
+        except ValueError:
+            u = m.get('uci')
+        n = m.get('white', 0) + m.get('draws', 0) + m.get('black', 0)
+        out.append({'uci': u, 'san': m.get('san') or u, 'games': n, 'white': m.get('white', 0),
+                    'draws': m.get('draws', 0), 'black': m.get('black', 0), 'perf': m.get('performance')})
+    return sorted(out, key=lambda m: -m['games'])
+
+def _rep_moves(board, rep_color):
+    kids = _build_index(None, rep_color)['children'].get(_pos_key(board)) or {}
+    return [{'uci': x, 'san': c['san']} for x, c in kids.items() if x != '0000']
+
+def _player_arg(req):
+    """L'account Lichess dell'avversario tra i due possibili (site/user, site2/user2)."""
+    for s, u in ((req.get('site'), req.get('user')), (req.get('site2'), req.get('user2'))):
+        u = (u or '').strip()
+        if s == 'lichess' and USER_RE.fullmatch(u):
+            return u
+    return None
+
+@app.route('/api/opponent/explorer_tree', methods=['POST'])
+def opponent_explorer_tree():
+    """Albero dell'avversario dall'explorer per giocatore di Lichess: tutte le sue partite, non solo
+       quelle scaricate. indexing=True: Lichess sta ancora leggendo le sue partite, richiedere dopo."""
+    req = request.get_json(silent=True) or {}
+    user = _player_arg(req)
+    if not user:
+        return jsonify({'error': 'no_lichess'})
+    tok = lichess_token()
+    if not tok:
+        return jsonify({'error': 'no_token'})
+    my_color = _color_arg(req.get('color'))
+    opp_color = 'black' if my_color == 'white' else 'white'
+    board, applied = chess.Board(), []
+    for u in (req.get('path') if isinstance(req.get('path'), list) else []):
+        try:
+            board.push_uci(u)
+        except ValueError:
+            break
+        applied.append(u)
+    body, done, err = player_explorer(user, opp_color, applied, _filter_args(req), tok, budget=6)
+    if err:
+        return jsonify({'error': err})
+    return jsonify({'fen': board.fen(), 'path': applied, 'turn': 'w' if board.turn else 'b',
+                    'mine': board.turn == (my_color == 'white'), 'moves': _explorer_moves(board, body),
+                    'rep': _rep_moves(board, my_color), 'indexing': not done, 'queue': body.get('queuePosition')})
+
+def _player_report(user, my_color, f, tok, job=None):
+    """Il resoconto dell'avversario (stessa forma di _opponent_report) dall'explorer per giocatore:
+       si segue il MIO repertorio nelle sue partite, una richiesta per posizione, partendo da quelle
+       dove arriva piu' spesso. Prima si aspetta che Lichess finisca di indicizzarlo (fino a 4 minuti)."""
+    import heapq
+    opp_color = 'black' if my_color == 'white' else 'white'
+    if job is not None:
+        job['phase'] = 'index'
+    root, done, err = player_explorer(user, opp_color, [], f, tok, budget=240, job=job)
+    if err:
+        return {'success': False, 'error': err}
+    tot = root.get('white', 0) + root.get('draws', 0) + root.get('black', 0)
+    his, theirs = ('white', 'black') if opp_color == 'white' else ('black', 'white')
+    score = {'win': root.get(his, 0), 'draw': root.get('draws', 0), 'loss': root.get(theirs, 0)}
+    idx = _build_index(None, my_color)
+    children = idx['children']
+    cov = {'covered': 0, 'exit': 0, 'dev': 0, 'out': 0, 'rest': 0}
+    exits, reached, seen, asked = {}, {}, set(), 0
+    heap, tie = [(-tot, 0, [], chess.Board())], 0
+    if job is not None:
+        job['phase'] = 'walk'
+    while heap:
+        negc, _, path, board = heapq.heappop(heap)
+        cnt, k = -negc, _pos_key(board)
+        if k in seen:      # trasposizione: le sue partite qui sono gia' contate
+            continue
+        seen.add(k)
+        kids = [x for x in (children.get(k) or ()) if x != '0000']
+        if not kids:
+            cov['covered'] += cnt
+            reached.setdefault(k, [0, len(path)])[0] += cnt
+            continue
+        if path:
+            reached.setdefault(k, [0, len(path)])[0] += cnt
+        if asked >= PLAYER_WALK_MAX:
+            cov['rest'] += cnt
+            continue
+        if path:
+            body, _, err = player_explorer(user, opp_color, path, f, tok, budget=20)
+            asked += 1
+            _tick(job, asked)
+            if err:
+                cov['rest'] += cnt
+                if err == 'rate_limit':
+                    asked = PLAYER_WALK_MAX
+                continue
+        else:
+            body = root
+        his_turn = board.turn == (opp_color == 'white')
+        for m in _explorer_moves(board, body):
+            n = m['games']
+            if not n:
+                continue
+            if m['uci'] in kids:
+                b2 = board.copy()
+                b2.push_uci(m['uci'])
+                tie += 1
+                heapq.heappush(heap, (-n, tie, path + [m['uci']], b2))
+            elif his_turn:
+                cov['exit'] += n
+                b = _exit_bucket(exits, idx, k, path + [m['uci']], [''] * len(path) + [m['san']], len(path), board)
+                b['count'] += n
+                b['pts'] = b.get('pts', 0.0) + m[his] + 0.5 * m['draws']
+            elif not path:
+                cov['out'] += n    # i suoi avversari hanno aperto in un altro modo: non dice nulla
+            else:
+                cov['dev'] += n
+    for b in exits.values():
+        _score_fields(b)
+    lines = _review_lines(idx, reached)
+    return {'success': True, 'source': 'explorer', 'games': tot, 'score': score, 'coverage': cov,
+            'positions': asked + 1, 'complete': done, 'openings': [],
+            'exits': sorted(exits.values(), key=lambda b: (-b['count'], b['ply']))[:40], 'lines': lines}
+
+@app.route('/api/opponent/explore', methods=['POST'])
+def opponent_explore():
+    """Il resoconto dell'avversario da tutta la sua storia su Lichess (explorer per giocatore), in
+       background: risponde col job; il risultato e' il resoconto."""
+    req = request.get_json(silent=True) or {}
+    user = _player_arg(req)
+    if not user:
+        return jsonify({'success': False, 'error': 'no_lichess'})
+    tok = lichess_token()
+    if not tok:
+        return jsonify({'success': False, 'error': 'no_token'})
+    my_color, f = _color_arg(req.get('color')), _filter_args(req)
+    ckey = ('player', _file_sig(DATA_FILE), user.lower(), my_color, _filter_key(f))
+    cached = _report_cache.get(ckey)
+    if cached is not None:
+        return jsonify(dict(cached, name=user, key='lichess:' + user.lower()))
+
+    def run(job):
+        try:
+            r = _player_report(user, my_color, f, tok, job)
+        except Cancelled:
+            return {'success': False, 'error': 'cancelled'}
+        if r.get('success') and r.get('complete'):
+            _cached_report(ckey, lambda: r)
+        return dict(r, name=user, key='lichess:' + user.lower())
+    job = _start_job('player', user.lower() + ':' + my_color, run)
+    return jsonify({'success': True, 'job': _job_view(job)})
 
 # ----- Finali contro la tablebase (la tablebase la interroga il browser: tablebase.lichess.ovh) -----
 # Posizioni classiche verificate con la tablebase (chi muove vince / tiene la patta). Solo FEN e nome.

@@ -66,6 +66,8 @@ The course takes the file's name. If you import the same lines twice, the duplic
 
 **Lichess studies.** Download the study's PGN from Lichess and import it. The app reads the study name as the course, the chapter name as the chapter, and the board orientation as your colour (choose Automatic).
 
+**From a Lichess study, without a file.** At the bottom of the panel, pick one of your studies from the list or paste a study link, then press Import study. An empty course = the study name; Automatic takes the colour from each chapter's board; "Each branch is a line to study" is already ticked. If you import it again after changing it on Lichess, only the new lines arrive and your progress stays. Public studies can be imported from their link without a token; listing your private studies needs a [token with study permissions](#10-lichess-token).
+
 **"Each branch is a line to study".** Tick this for Lichess studies and for repertoires you built yourself with ChessBase or SCID: every branch becomes its own line. Leave it off for courses you bought: there the branches are the author's ideas, so only the main line is studied and the side moves appear inside the comment, where you can click them to preview them on the board.
 
 Arrows and circles drawn by the author in the PGN appear on the board by themselves.
@@ -130,6 +132,8 @@ Once at least one group exists, an **active group** menu appears at the top next
 
 Without "moves only", importing the file again restores course, chapter and colour.
 
+**Into a Lichess study.** With the same selection (course, chapters, ticked lines, "Moves only", "Merge the chapters too") press **Create Lichess study**: the app creates a new study on your account, private, unlisted or public, with one branching chapter for each course chapter and the board from your colour. When it's done the link appears. Lichess allows at most 64 chapters per study and 3000 moves per chapter: beyond that the app splits into several studies ("Course (1/2)") or chapters ("Chapter (2)"). Lichess allows 30 new studies a day. You need a [token allowed to write studies](#10-lichess-token).
+
 ## 6. Explore
 
 Explore shows your whole repertoire as a tree. Choose the colour and course at the top, then play moves on the board or click them in the lists. The left and right arrows go back and forward.
@@ -176,6 +180,9 @@ The first download fetches your latest games (100, 300, 1000 or 3000). After tha
 
 **Opponent.** Enter the username of someone you're about to play and your colour. The app downloads their public games ("download again" only adds the new ones) and tells you what they play, where they leave your repertoire, and which of your lines matter against them. Next to each of their exits you see the share of points they score in those games. The same time control, period and "Rated only" filters apply here too. "Review these lines" starts one session with just those.
 
+- **The same player on the other site**: if they also have an account on the other site (for example Lichess and Chess.com), enter it here. The games of both accounts go into one report and one tree; the two accounts stay linked, so the opponent's button reopens both and "forget" removes both.
+- **Source: Whole history on Lichess**: instead of downloading their games, the app uses the Lichess player explorer, which knows all their games. The report follows your repertoire through their games, starting from the positions they reach most often (40 positions at most, one request each); the tree shows their moves from any position. The first time, Lichess has to read their games: for someone with many games this can take a few minutes, and the app shows how many it has read so far. It only works with a Lichess account and needs the [token](#10-lichess-token). The time control, period and "Rated only" filters apply here too.
+
 **Build.** Create a repertoire without a course. On your turn you choose a move; on the opponent's turn the app shows their most played replies in the database and marks those still to cover. You set the threshold (for example, replies played in at least 5% of games). "Save this line" stores it and takes you back to the opponent's last branching point. Lines go into a course of yours, "My repertoire" by default, and you study them from Courses.
 
 **Sparring.** Play against the database: the opponent picks moves like real players at the chosen level, in proportion to how often they're played. Your moves are checked against your repertoire. At the end you see the replies you're missing, and you can prepare them or save the game as a line. The game ends when the database runs out of games.
@@ -201,6 +208,8 @@ The Lichess database (Explore, Build, Sparring) needs a free personal token.
 3. In the app go to Courses → Explore → open "Lichess database", paste it and press Save.
 
 The token stays on your computer in `lichess_token.txt`.
+
+**Studies.** To import your private studies and to create studies from the app, the token needs the "Read private studies" (`study:read`) and "Create, update, delete studies" (`study:write`) permissions. Use [this link](https://lichess.org/account/oauth/token/create?scopes[]=study:read&scopes[]=study:write&description=openrepertoire), which ticks them for you, and paste the new token in Repertoire → Import course → From a Lichess study (or in Explore: it's the same token and also works for the database). Public studies can be imported from their link without one.
 
 ## 11. Backup and moving to another computer
 

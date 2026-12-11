@@ -159,7 +159,7 @@
                         </div>
                     </div>
                     <div class="panel-box">
-                        <div class="panel-title" role="button" tabindex="0" onclick="$('#import-content').slideToggle(200)">Importa corso (PGN) <span>▼</span></div>
+                        <div class="panel-title" role="button" tabindex="0" onclick="$('#import-content').slideToggle(200); studyInit()">Importa corso (PGN) <span>▼</span></div>
                         <div id="import-content" style="display:none; margin-top: 10px; border-top: 1px solid var(--border-color); padding-top: 10px;">
                             <select id="pgn-perspective" class="import-select">
                                 <option value="white">Bianco</option>
@@ -169,6 +169,19 @@
                             <input type="file" id="pgn-file" accept=".pgn" style="color:var(--text-faint); margin-top: 8px; width: 100%;">
                             <label class="exp-sel-lab" style="margin-top:10px;"><input type="checkbox" id="pgn-tree"><span>Ogni ramo è una linea da studiare <span style="opacity:.7;">(studi Lichess e repertori tuoi: una linea per ogni diramazione; nei corsi i rami sono idee dell'autore e restano nel commento)</span></span></label>
                             <button class="btn" onclick="importPGNFile()">Carica file</button>
+                            <div class="exp-ch-head" style="margin-top:14px;">Da uno studio Lichess</div>
+                            <div id="study-acct" class="panel-hint" style="margin-top:0;"></div>
+                            <select id="study-pick" class="import-select" style="display:none;" onchange="if (this.value) $('#study-id').val(this.value)" aria-label="I tuoi studi"></select>
+                            <input id="study-id" class="import-select" style="margin-top:6px;" placeholder="Link o ID di uno studio" autocomplete="off" spellcheck="false" autocapitalize="off">
+                            <input id="study-course" class="import-select" style="margin-top:6px;" placeholder="Corso (vuoto = nome dello studio)" maxlength="120" autocomplete="off">
+                            <select id="study-persp" class="import-select" style="margin-top:6px;" aria-label="Il tuo colore">
+                                <option value="auto">Automatico (colore dallo studio Lichess o dal FEN)</option>
+                                <option value="white">Bianco</option>
+                                <option value="black">Nero</option>
+                            </select>
+                            <label class="exp-sel-lab" style="margin-top:8px;"><input type="checkbox" id="study-tree" checked><span>Ogni ramo è una linea da studiare</span></label>
+                            <button class="btn" onclick="studyImport()">Importa studio</button>
+                            <div id="study-import-status" class="edit-status"></div>
                         </div>
                     </div>
                     <div class="panel-box">
@@ -190,6 +203,15 @@
                                 <div id="export-chapters-list"></div>
                             </div>
                             <button class="btn" onclick="exportPGN()">Esporta PGN</button>
+                            <div class="exp-ch-head" style="margin-top:14px;">In uno studio Lichess</div>
+                            <p class="panel-hint" style="margin-top:0;">Stessa scelta di sopra: un capitolo dello studio per ogni capitolo del corso, con i rami. Serve un token col permesso di scrivere studi.</p>
+                            <select id="study-vis" class="import-select" aria-label="Chi può vedere lo studio">
+                                <option value="private">Privato</option>
+                                <option value="unlisted">Non in elenco (solo chi ha il link)</option>
+                                <option value="public">Pubblico</option>
+                            </select>
+                            <button class="btn" onclick="studyExport()">Crea studio Lichess</button>
+                            <div id="study-export-status" class="edit-status"></div>
                         </div>
                     </div>
                     <div class="panel-box">
@@ -490,8 +512,12 @@
                         <select id="opp-site" class="import-select"><option value="lichess">Lichess</option><option value="chesscom">Chess.com</option></select></div>
                     <div class="exp-ctrl px-grow"><label class="exp-ctrl-lab" for="opp-user">Nome utente dell'avversario</label>
                         <input id="opp-user" class="import-select" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="nome utente" onkeydown="if (event.key === 'Enter') opScan(false)"></div>
+                    <div class="exp-ctrl px-grow"><label class="exp-ctrl-lab" for="opp-user2">Lo stesso giocatore sull'altro sito</label>
+                        <input id="opp-user2" class="import-select" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="nome utente (facoltativo)" onkeydown="if (event.key === 'Enter') opScan(false)"></div>
                     <div class="exp-ctrl"><label class="exp-ctrl-lab" for="opp-color">Io gioco col</label>
                         <select id="opp-color" class="import-select" onchange="opColorChanged()"><option value="white">Bianco</option><option value="black">Nero</option></select></div>
+                    <div class="exp-ctrl"><label class="exp-ctrl-lab" for="opp-source">Fonte</label>
+                        <select id="opp-source" class="import-select" onchange="$('#opp-max').prop('disabled', this.value === 'explorer')"><option value="games">Partite scaricate</option><option value="explorer">Tutta la storia su Lichess</option></select></div>
                     <div class="exp-ctrl"><label class="exp-ctrl-lab" for="opp-max">Partite</label>
                         <select id="opp-max" class="import-select"><option value="100">100</option><option value="300" selected>300</option><option value="1000">1000</option></select></div>
                     <button class="btn px-form-btn" onclick="opScan(false)">Analizza</button>

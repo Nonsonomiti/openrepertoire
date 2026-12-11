@@ -66,6 +66,8 @@ Il corso prende il nome del file. Se importi due volte le stesse linee, i doppio
 
 **Studi Lichess.** Scarica il PGN dello studio da Lichess e importalo. L'app usa il nome dello studio come corso, il nome del capitolo come capitolo e l'orientamento della scacchiera come tuo colore (scegli Automatico).
 
+**Da uno studio Lichess, senza file.** In fondo al pannello, scegli uno dei tuoi studi dall'elenco oppure incolla il link di uno studio, poi premi Importa studio. Corso vuoto = il nome dello studio; Automatico prende il colore dalla scacchiera di ogni capitolo; "Ogni ramo è una linea da studiare" è già spuntata. Se lo reimporti dopo averlo cambiato su Lichess arrivano solo le linee nuove e i tuoi progressi restano. Gli studi pubblici si importano dal link anche senza token; per vedere l'elenco dei tuoi studi privati serve un [token con i permessi sugli studi](#10-token-lichess).
+
 **"Ogni ramo è una linea da studiare".** Spuntala per gli studi Lichess e per i repertori fatti da te con ChessBase o SCID: ogni ramo diventa una linea a sé. Lasciala spenta per i corsi acquistati: lì i rami sono idee dell'autore, quindi si studia solo la linea principale e le mosse secondarie stanno nel commento, dove puoi cliccarle per vederle sulla scacchiera.
 
 Le frecce e i cerchi disegnati dall'autore nel PGN compaiono da soli sulla scacchiera.
@@ -130,6 +132,8 @@ Quando esiste almeno un gruppo, in alto accanto al contatore dei ripassi compare
 
 Senza "solo mosse", reimportando il file tornano corso, capitolo e colore.
 
+**In uno studio Lichess.** Con la stessa scelta (corso, capitoli, linee spuntate, "Solo mosse", "Fondi anche i capitoli") premi **Crea studio Lichess**: l'app crea uno studio nuovo sul tuo account, privato, non in elenco o pubblico, con un capitolo ramificato per ogni capitolo del corso e la scacchiera dal tuo colore. Quando finisce compare il link. Lichess accetta al massimo 64 capitoli per studio e 3000 mosse per capitolo: oltre, l'app divide in più studi ("Corso (1/2)") o in più capitoli ("Capitolo (2)"). Lichess permette 30 studi nuovi al giorno. Serve un [token col permesso di scrivere studi](#10-token-lichess).
+
 ## 6. Esplora
 
 Esplora mostra tutto il repertorio come un albero. Scegli colore e corso in alto, poi gioca le mosse sulla scacchiera o cliccale negli elenchi. Le frecce sinistra e destra vanno indietro e avanti.
@@ -176,6 +180,9 @@ Il primo download prende le ultime partite (100, 300, 1000 o 3000). Dopo, Scaric
 
 **Avversario.** Scrivi il nome utente di chi stai per affrontare e il tuo colore. L'app scarica le sue partite pubbliche ("riscarica" aggiunge solo quelle nuove) e ti dice cosa gioca, dove esce dal tuo repertorio e quali tue linee contano contro di lui. Accanto a ogni sua uscita c'è la percentuale di punti che fa lui in quelle partite. Gli stessi filtri di cadenza, periodo e "Solo valutate" si applicano anche qui. "Ripassa queste linee" avvia una sessione solo con quelle.
 
+- **Lo stesso giocatore sull'altro sito**: se ha un account anche sull'altro sito (per esempio Lichess e Chess.com), scrivilo qui. Le partite dei due account finiscono in un solo resoconto e in un solo albero; i due account restano collegati, quindi dal pulsante dell'avversario si riaprono insieme e "dimentica" li toglie tutti e due.
+- **Fonte: Tutta la storia su Lichess**: invece di scaricare le sue partite, l'app usa l'explorer per giocatore di Lichess, che conosce tutte le sue partite. Il resoconto segue il tuo repertorio nelle sue partite, partendo dalle posizioni dove arriva più spesso (al massimo 40 posizioni, una richiesta ciascuna); l'albero mostra le sue mosse da qualunque posizione. La prima volta Lichess deve leggere le sue partite: per chi ne ha tante può volerci qualche minuto, e l'app mostra quante ne ha già lette. Funziona solo con un account Lichess e serve il [token](#10-token-lichess). I filtri di cadenza, periodo e "Solo valutate" valgono anche qui.
+
 **Costruisci.** Crea un repertorio senza corso. Quando tocca a te scegli la mossa; quando tocca all'avversario l'app mostra le sue risposte più giocate nel database e segna quelle ancora da coprire. La soglia la decidi tu (per esempio le risposte giocate in almeno il 5% delle partite). "Salva questa linea" la memorizza e ti riporta all'ultimo bivio dell'avversario. Le linee finiscono in un tuo corso, "Il mio repertorio" di base, e si studiano da Corsi.
 
 **Sparring.** Giochi contro il database: l'avversario sceglie le mosse come i giocatori veri del livello scelto, in proporzione a quanto sono giocate. Le tue mosse vengono controllate col repertorio. Alla fine vedi le risposte che ti mancano e puoi prepararle o salvare la partita come linea. La partita finisce quando il database non ha più partite.
@@ -201,6 +208,8 @@ Il database Lichess (Esplora, Costruisci, Sparring) richiede un token personale 
 3. Nell'app vai in Corsi → Esplora → apri "Database Lichess", incollalo e premi Salva.
 
 Il token resta sul tuo computer in `lichess_token.txt`.
+
+**Studi.** Per importare i tuoi studi privati e per creare studi dall'app il token deve avere i permessi "Leggere gli studi privati" (`study:read`) e "Creare, aggiornare, eliminare studi" (`study:write`). Usa [questo link](https://lichess.org/account/oauth/token/create?scopes[]=study:read&scopes[]=study:write&description=openrepertoire), che li spunta già, e incolla il nuovo token in Repertorio → Importa corso → Da uno studio Lichess (o in Esplora: è lo stesso token, vale anche per il database). Gli studi pubblici si importano dal link anche senza.
 
 ## 11. Backup e passaggio a un altro computer
 
