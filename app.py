@@ -1915,7 +1915,41 @@ def _games_report(games, color):
     return {'tally': tally, 'devs': devs_l, 'exits': sorted(exits.values(), key=lambda b: (-b['count'], b['ply']))[:60],
             'other': [{'move': m, 'count': n} for m, n in sorted(other.items(), key=lambda kv: -kv[1])]}
 
-def _games_tree(games, path, rep_color):
+_gidx_cache = {}   # (firma del file, chi, colore, account) -> indice delle posizioni di quelle partite
+
+def _games_index(games, ckey):   # games: lista, o funzione che la carica (solo se serve)
+    """(ply, posizione) -> {uci: mosse giocate con i risultati}. Ogni partita si rigioca UNA volta sola,
+       poi ogni clic sull'albero e' una lettura (prima a ogni clic si rigiocavano tutte le partite).
+       ckey = chiave di cache, con la firma di games.json: un download nuovo la cambia."""
+    idx = _gidx_cache.get(ckey) if ckey else None
+    if idx is not None:
+        return idx
+    idx = {}
+    for g in (games() if callable(games) else games):
+        ucis, sans = g['uci'].split(), g['san'].split()
+        if g['result'] == 'draw':
+            col = 'draws'
+        else:
+            col = 'white' if (g['result'] == 'win') == (g['color'] == 'white') else 'black'
+        b = chess.Board()
+        for n, (u, san) in enumerate(zip(ucis, sans)):
+            moves = idx.setdefault((n, _pos_key(b)), {})
+            m = moves.get(u)
+            if m is None:
+                m = moves[u] = {'uci': u, 'san': san, 'games': 0, 'white': 0, 'draws': 0, 'black': 0}
+            m['games'] += 1
+            m[col] += 1
+            try:
+                b.push(chess.Move.from_uci(u))
+            except ValueError:
+                break
+    if ckey:
+        if len(_gidx_cache) >= 12:
+            _gidx_cache.clear()
+        _gidx_cache[ckey] = idx
+    return idx
+
+def _games_tree(games, path, rep_color, ckey=None):
     """Mosse giocate nelle partite dalla posizione dopo `path` (anche per trasposizione, a parita' di
        mosse), con i risultati, piu' le mosse del repertorio `rep_color` da quella posizione."""
     board, applied = chess.Board(), []
@@ -1925,32 +1959,11 @@ def _games_tree(games, path, rep_color):
         except ValueError:
             break
         applied.append(u)
-    tk, n = _pos_key(board), len(applied)
-    moves = {}
-    for g in games:
-        ucis = g['uci'].split()
-        if len(ucis) <= n:
-            continue
-        b = chess.Board()
-        for u in ucis[:n]:
-            b.push_uci(u)
-        if _pos_key(b) != tk:
-            continue
-        u = ucis[n]
-        m = moves.get(u)
-        if m is None:
-            m = moves[u] = {'uci': u, 'san': g['san'].split()[n], 'games': 0, 'white': 0, 'draws': 0, 'black': 0}
-        m['games'] += 1
-        if g['result'] == 'draw':
-            m['draws'] += 1
-        elif (g['result'] == 'win') == (g['color'] == 'white'):
-            m['white'] += 1
-        else:
-            m['black'] += 1
-    kids = _build_index(None, rep_color)['children'].get(tk) or {}
+    moves = _games_index(games, ckey).get((len(applied), _pos_key(board))) or {}
+    kids = _build_index(None, rep_color)['children'].get(_pos_key(board)) or {}
     return {'fen': board.fen(), 'path': applied, 'turn': 'w' if board.turn else 'b',
             'mine': board.turn == (rep_color == 'white'),
-            'moves': sorted(moves.values(), key=lambda m: -m['games']),
+            'moves': sorted((dict(m) for m in moves.values()), key=lambda m: -m['games']),
             'rep': [{'uci': x, 'san': c['san']} for x, c in kids.items() if x != '0000']}
 
 def _opponent_report(games, my_color):
@@ -1998,80 +2011,195 @@ def _opponent_report(games, my_color):
             'openings': [{'name': n, 'count': c} for n, c in sorted(openings.items(), key=lambda kv: -kv[1])[:6]],
             'exits': sorted(exits.values(), key=lambda b: (-b['count'], b['ply']))[:40], 'lines': lines[:25]}
 
-def _games_of(p, color, account=''):
-    return [g for g in p['games'].values()
+def _games_of(gd, color, account=''):
+    return [g for g in gd['games'].values()
             if g.get('color') == color and (not account or g['site'] + ':' + g['user'] == account)]
 
 def _color_arg(v):
     return v if v in ('white', 'black') else 'white'
 
+_report_cache = {}
+
+def _cached_report(ckey, fn):
+    """Resoconti (partite contro repertorio): si ricalcolano solo se cambiano le partite (firma di
+       games.json) o il repertorio (firma di repertoire.json), entrambe dentro ckey."""
+    r = _report_cache.get(ckey)
+    if r is None:
+        r = fn()
+        if len(_report_cache) >= 24:
+            _report_cache.clear()
+        _report_cache[ckey] = r
+    return r
+
+# ----- Download in background: la richiesta torna subito, il client chiede l'avanzamento -----
+_jobs = {}
+
+def _start_job(kind, key, fn):
+    """Avvia fn(job) in un thread. Un solo download alla volta per (tipo, account): se c'e' gia', e' quello."""
+    for j in _jobs.values():
+        if j['kind'] == kind and j['key'] == key and j['state'] == 'running':
+            return j
+    for jid in [k for k, j in _jobs.items() if j['state'] != 'running'][:-20]:
+        del _jobs[jid]   # i finiti restano un po', per l'ultima lettura del client
+    job = {'id': secrets.token_hex(8), 'kind': kind, 'key': key, 'state': 'running', 'count': 0,
+           'cancel': False, 'result': None}
+    _jobs[job['id']] = job
+
+    def run():
+        try:
+            job['result'] = fn(job)
+        except Exception as e:   # mai un job "running" per sempre
+            job['result'] = {'success': False, 'error': _net_error(e)}
+        job['state'] = 'done'
+    threading.Thread(target=run, daemon=True).start()
+    return job
+
+def _job_view(job):
+    return {'id': job['id'], 'state': job['state'], 'count': job['count'], 'result': job['result']}
+
+@app.route('/api/jobs/<jid>', methods=['GET'])
+def job_status(jid):
+    job = _jobs.get(jid)
+    if not job:
+        return jsonify({'error': 'not_found'}), 404
+    return jsonify(_job_view(job))
+
+@app.route('/api/jobs/<jid>/cancel', methods=['POST'])
+def job_cancel(jid):
+    job = _jobs.get(jid)
+    if not job:
+        return jsonify({'error': 'not_found'}), 404
+    job['cancel'] = True
+    return jsonify({'success': True})
+
 @app.route('/api/personal/state', methods=['GET'])
 def personal_state():
-    p = load_personal()
+    gd = load_games()
     by_color = {'white': 0, 'black': 0}
-    for g in p['games'].values():
+    for g in gd['games'].values():
         by_color[g['color']] = by_color.get(g['color'], 0) + 1
-    opps = sorted(p['opponents'].items(), key=lambda kv: kv[1].get('fetched') or '', reverse=True)
-    return jsonify({'accounts': sorted(p['accounts'].values(), key=lambda a: (a['site'], a['user'])),
-                    'games': len(p['games']), 'by_color': by_color,
+    opps = sorted(gd['opponents'].items(), key=lambda kv: kv[1].get('fetched') or '', reverse=True)
+    running = [_job_view(j) for j in _jobs.values() if j['state'] == 'running']
+    return jsonify({'accounts': sorted(gd['accounts'].values(), key=lambda a: (a['site'], a['user'])),
+                    'games': len(gd['games']), 'by_color': by_color, 'jobs': running,
                     'opponents': [{'key': k, 'name': o.get('name'), 'site': o.get('site'), 'n': len(o.get('games') or []),
                                    'fetched': o.get('fetched')} for k, o in opps]})
 
+SYNC_NEW_CAP = 3000   # partite nuove in un aggiornamento: oltre, last_ts non avanza e il prossimo continua
+
+def _sync_account(site, user, n, mode, job=None):
+    """Scarica le partite di un tuo account in games.json.
+       mode 'new' (di serie): solo quelle dopo l'ultima scaricata; al primo download le ultime n.
+       mode 'older': n partite prima della piu' vecchia gia' scaricata.
+       mode 'full': le ultime n, come prima (doppioni scartati).
+       last_ts (da dove riparte 'new') avanza solo se il download e' arrivato fino in fondo: se si
+       interrompe (errore, annullato, troppe partite) il prossimo aggiornamento riprende il buco."""
+    key = site + ':' + user.lower()
+    acc = load_games()['accounts'].get(key) or {}
+    since = until = None
+    if mode == 'older' and acc.get('first_ts'):
+        until = acc['first_ts']
+    elif mode == 'new' and acc.get('last_ts'):
+        since, n = acc['last_ts'], SYNC_NEW_CAP
+    recs, err = FETCHERS[site](user, n, since=since, until=until, job=job)
+    if err and not recs:
+        return {'success': False, 'error': err}
+    with _games_lock:
+        gd = load_games()
+        added = 0
+        for r in recs:
+            gid = site + ':' + r['id']
+            if gid not in gd['games']:
+                gd['games'][gid] = r
+                added += 1
+        mine = [g['ts'] for g in gd['games'].values() if g['site'] == site and g['user'] == user.lower()]
+        old = gd['accounts'].get(key) or {}
+        complete = not err and len(recs) < n
+        last_ts = old.get('last_ts')
+        if mode == 'new' and not err and (since is None or complete):
+            last_ts = max(mine, default=None)   # al primo download: la piu' recente delle n
+        elif mode == 'full' and not err:
+            last_ts = max([last_ts or 0] + [r['ts'] for r in recs]) or None
+        new = {'key': key, 'site': site, 'user': user.lower(), 'name': user, 'count': len(mine),
+               'last_ts': last_ts, 'first_ts': min(mine, default=None),
+               'all': old.get('all', False) or (mode == 'older' and complete) or (not since and not until and complete),
+               'synced': datetime.now().isoformat(timespec='seconds')}
+        gd['accounts'][key] = new
+        save_games(gd)
+    return {'success': True, 'added': added, 'count': len(mine), 'all': new['all'], 'error': err}
+
 @app.route('/api/games/sync', methods=['POST'])
 def games_sync():
-    """Scarica le TUE partite (Lichess o Chess.com) in personal.json: di default solo quelle nuove
-       dall'ultima volta; full=1 riprende le ultime N (per andare piu' indietro)."""
+    """Scarica le TUE partite (Lichess o Chess.com) in background: risponde subito con il job da
+       seguire su /api/jobs/<id>. mode: new (solo le nuove, di serie), older (piu' vecchie), full."""
     req = request.get_json(silent=True) or {}
     args = _fetch_args(req)
     if not args:
         return jsonify({'success': False, 'error': tr('Nome utente non valido.')}), 400
     site, user, n = args
-    p = load_personal()
-    key = site + ':' + user.lower()
-    acc = p['accounts'].get(key) or {}
-    recs, err = FETCHERS[site](user, n, None if req.get('full') else acc.get('last_ts'))
-    if err and not recs:
-        return jsonify({'success': False, 'error': err})
-    added = 0
-    for r in recs:
-        gid = site + ':' + r['id']
-        if gid not in p['games']:
-            p['games'][gid] = r
-            added += 1
-    mine = [g for g in p['games'].values() if g['site'] == site and g['user'] == user.lower()]
-    p['accounts'][key] = {'key': key, 'site': site, 'user': user.lower(), 'name': user, 'count': len(mine),
-                          'last_ts': max((g['ts'] for g in mine), default=None),
-                          'synced': datetime.now().isoformat(timespec='seconds')}
-    save_personal(p)
-    return jsonify({'success': True, 'added': added, 'count': len(mine), 'error': err})
+    mode = req.get('mode') or ('full' if req.get('full') else 'new')
+    if mode not in ('new', 'older', 'full'):
+        mode = 'new'
+    job = _start_job('sync', site + ':' + user.lower(), lambda j: _sync_account(site, user, n, mode, j))
+    return jsonify({'success': True, 'job': _job_view(job)})
 
 @app.route('/api/games/remove', methods=['POST'])
 def games_remove():
     key = (request.get_json(silent=True) or {}).get('key')
-    p = load_personal()
-    if key not in p['accounts']:
-        return jsonify({'success': False, 'error': tr('Account non trovato.')}), 404
-    site, user = key.split(':', 1)
-    p['games'] = {k: g for k, g in p['games'].items() if not (g['site'] == site and g['user'] == user)}
-    del p['accounts'][key]
-    save_personal(p)
+    with _games_lock:
+        gd = load_games()
+        if key not in gd['accounts']:
+            return jsonify({'success': False, 'error': tr('Account non trovato.')}), 404
+        site, user = key.split(':', 1)
+        gd['games'] = {k: g for k, g in gd['games'].items() if not (g['site'] == site and g['user'] == user)}
+        del gd['accounts'][key]
+        save_games(gd)
     return jsonify({'success': True})
 
 @app.route('/api/games/report', methods=['GET'])
 def games_report():
-    color = _color_arg(request.args.get('color'))
-    return jsonify(_games_report(_games_of(load_personal(), color, request.args.get('account') or ''), color))
+    color, account = _color_arg(request.args.get('color')), request.args.get('account') or ''
+    ckey = ('mine', _file_sig(GAMES_FILE), _file_sig(DATA_FILE), color, account)
+    return jsonify(_cached_report(ckey, lambda: _games_report(_games_of(load_games(), color, account), color)))
 
 @app.route('/api/games/tree', methods=['POST'])
 def games_tree():
     req = request.get_json(silent=True) or {}
-    color = _color_arg(req.get('color'))
+    color, account = _color_arg(req.get('color')), req.get('account') or ''
     path = req.get('path') if isinstance(req.get('path'), list) else []
-    return jsonify(_games_tree(_games_of(load_personal(), color, req.get('account') or ''), path, color))
+    ckey = ('mine', _file_sig(GAMES_FILE), color, account)
+    return jsonify(_games_tree(lambda: _games_of(load_games(), color, account), path, color, ckey))
+
+OPP_CAP = 3000   # partite tenute per avversario (le piu' recenti)
+
+def _fetch_opponent(site, user, n, refresh, job=None):
+    """Scarica le partite pubbliche dell'avversario. Se e' gia' salvato, "riscarica" prende solo le
+       partite nuove e le aggiunge (prima ripartiva da zero)."""
+    key = site + ':' + user.lower()
+    o = load_games()['opponents'].get(key)
+    since = max((g.get('ts') or 0 for g in o['games']), default=None) if (o and refresh and o.get('games')) else None
+    recs, err = FETCHERS[site](user, SYNC_NEW_CAP if since else n, since=since, job=job)
+    if err and not recs:
+        return {'success': False, 'error': err}
+    with _games_lock:
+        gd = load_games()
+        old = gd['opponents'].get(key) if since else None
+        games = recs
+        if old:
+            have = set(g.get('id') for g in recs)
+            games = sorted(recs + [g for g in old.get('games') or [] if g.get('id') not in have],
+                           key=lambda g: -(g.get('ts') or 0))[:OPP_CAP]
+        gd['opponents'][key] = {'site': site, 'user': user.lower(), 'name': user, 'games': games,
+                                'fetched': datetime.now().isoformat(timespec='seconds')}
+        for k in sorted(gd['opponents'], key=lambda k: gd['opponents'][k].get('fetched') or '')[:-MAX_OPPONENTS]:
+            del gd['opponents'][k]
+        save_games(gd)
+    return {'success': True, 'added': len(recs), 'count': len(games), 'error': err}
 
 @app.route('/api/opponent/scan', methods=['POST'])
 def opponent_scan():
-    """Partite pubbliche dell'avversario (salvate: le ultime MAX_OPPONENTS) contro il mio repertorio."""
+    """L'avversario contro il mio repertorio. Se le sue partite non sono salvate (o refresh) parte il
+       download in background e la risposta e' il job: finito quello, il client richiama senza refresh."""
     req = request.get_json(silent=True) or {}
     args = _fetch_args(req)
     if not args:
@@ -2079,18 +2207,13 @@ def opponent_scan():
     site, user, n = args
     my_color = _color_arg(req.get('color'))
     key = site + ':' + user.lower()
-    p = load_personal()
-    o = p['opponents'].get(key)
+    o = load_games()['opponents'].get(key)
     if not o or req.get('refresh'):
-        recs, err = FETCHERS[site](user, n)
-        if err and not recs:
-            return jsonify({'success': False, 'error': err})
-        o = p['opponents'][key] = {'site': site, 'user': user.lower(), 'name': user, 'games': recs,
-                                   'fetched': datetime.now().isoformat(timespec='seconds')}
-        for old in sorted(p['opponents'], key=lambda k: p['opponents'][k].get('fetched') or '')[:-MAX_OPPONENTS]:
-            del p['opponents'][old]
-        save_personal(p)
-    rep = _opponent_report(o['games'], my_color)
+        refresh = bool(o)
+        job = _start_job('opponent', key, lambda j: _fetch_opponent(site, user, n, refresh, j))
+        return jsonify({'success': True, 'job': _job_view(job)})
+    ckey = ('opp', _file_sig(GAMES_FILE), _file_sig(DATA_FILE), key, my_color)
+    rep = dict(_cached_report(ckey, lambda: _opponent_report(o['games'], my_color)))
     rep.update({'success': True, 'key': key, 'name': o.get('name'), 'site': site, 'fetched': o.get('fetched'),
                 'total': len(o['games'])})
     return jsonify(rep)
@@ -2098,21 +2221,24 @@ def opponent_scan():
 @app.route('/api/opponent/tree', methods=['POST'])
 def opponent_tree():
     req = request.get_json(silent=True) or {}
-    o = load_personal()['opponents'].get(req.get('key'))
-    if not o:
-        return jsonify({'error': tr('Avversario non trovato: rianalizzalo.')}), 404
+    key = req.get('key')
     my_color = _color_arg(req.get('color'))
-    opp_color = 'black' if my_color == 'white' else 'white'
+    ckey = ('opp', _file_sig(GAMES_FILE), key, my_color)
     path = req.get('path') if isinstance(req.get('path'), list) else []
-    return jsonify(_games_tree([g for g in o['games'] if g.get('color') == opp_color], path, my_color))
+    if ckey not in _gidx_cache and key not in load_games()['opponents']:
+        return jsonify({'error': tr('Avversario non trovato: rianalizzalo.')}), 404
+    opp_color = 'black' if my_color == 'white' else 'white'
+    games = lambda: [g for g in (load_games()['opponents'].get(key) or {}).get('games') or [] if g.get('color') == opp_color]
+    return jsonify(_games_tree(games, path, my_color, ckey))
 
 @app.route('/api/opponent/remove', methods=['POST'])
 def opponent_remove():
     key = (request.get_json(silent=True) or {}).get('key')
-    p = load_personal()
-    if p['opponents'].pop(key, None) is None:
-        return jsonify({'success': False, 'error': tr('Avversario non trovato.')}), 404
-    save_personal(p)
+    with _games_lock:
+        gd = load_games()
+        if gd['opponents'].pop(key, None) is None:
+            return jsonify({'success': False, 'error': tr('Avversario non trovato.')}), 404
+        save_games(gd)
     return jsonify({'success': True})
 
 # ----- Finali contro la tablebase (la tablebase la interroga il browser: tablebase.lichess.ovh) -----

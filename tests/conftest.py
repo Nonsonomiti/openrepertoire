@@ -20,6 +20,7 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setattr(app_module, 'DATA_DIR', str(tmp_path))
     monkeypatch.setattr(app_module, 'DATA_FILE', str(tmp_path / 'repertoire.json'))
     monkeypatch.setattr(app_module, 'PERSONAL_FILE', str(tmp_path / 'personal.json'))
+    monkeypatch.setattr(app_module, 'GAMES_FILE', str(tmp_path / 'games.json'))
     monkeypatch.setattr(app_module, 'SETTINGS_FILE', str(tmp_path / 'settings.json'))
     app_module.app.config['TESTING'] = True
     return app_module

@@ -148,7 +148,7 @@ Totali, precisione, giorni di studio di fila, tasso di richiamo degli ultimi 14 
 
 ## 8. L'area Personale
 
-Partite, avversari e finali stanno separati dai corsi (`personal.json`). Costruisci e Sparring richiedono il [token](#10-token-lichess).
+Partite, avversari e finali stanno separati dai corsi (`games.json` e `personal.json`). Costruisci e Sparring richiedono il [token](#10-token-lichess).
 
 **Partite.** Scrivi il tuo nome utente Lichess e/o Chess.com e premi Scarica: le partite sono pubbliche, la password non serve. L'app le confronta col repertorio e ti mostra:
 
@@ -157,7 +157,9 @@ Partite, avversari e finali stanno separati dai corsi (`personal.json`). Costrui
 
 Sulla scacchiera scorri cosa hai giocato da ogni posizione, con i risultati.
 
-**Avversario.** Scrivi il nome utente di chi stai per affrontare e il tuo colore. L'app scarica le sue partite pubbliche e ti dice cosa gioca, dove esce dal tuo repertorio e quali tue linee contano contro di lui. "Ripassa queste linee" avvia una sessione solo con quelle.
+Il primo download prende le ultime partite (100, 300, 1000 o 3000). Dopo, Scarica prende solo le partite nuove. "più vecchie", accanto all'account, aggiunge partite precedenti alla più vecchia che hai; quando le hai tutte compare "tutte". Il download continua in background: vedi quante partite sono arrivate e puoi annullarlo, e le partite già arrivate restano salvate.
+
+**Avversario.** Scrivi il nome utente di chi stai per affrontare e il tuo colore. L'app scarica le sue partite pubbliche ("riscarica" aggiunge solo quelle nuove) e ti dice cosa gioca, dove esce dal tuo repertorio e quali tue linee contano contro di lui. "Ripassa queste linee" avvia una sessione solo con quelle.
 
 **Costruisci.** Crea un repertorio senza corso. Quando tocca a te scegli la mossa; quando tocca all'avversario l'app mostra le sue risposte più giocate nel database e segna quelle ancora da coprire. La soglia la decidi tu (per esempio le risposte giocate in almeno il 5% delle partite). "Salva questa linea" la memorizza e ti riporta all'ultimo bivio dell'avversario. Le linee finiscono in un tuo corso, "Il mio repertorio" di base, e si studiano da Corsi.
 
@@ -190,7 +192,8 @@ Il token resta sul tuo computer in `lichess_token.txt`.
 Menu "⋯" → **Cartella dei dati** mostra dove sta tutto e la apre. Per un backup o per spostare i dati, copia questi file:
 
 - `repertoire.json`: corsi e progressi
-- `personal.json`: partite, avversari, finali, note
+- `personal.json`: finali, note, gruppi
+- `games.json`: partite scaricate e avversari
 - `lichess_token.txt`: il token
 
 Le cartelle predefinite sono `Library/Application Support/OpenRepertoire` nella tua cartella Inizio su Mac, `%APPDATA%\OpenRepertoire` su Windows e `~/.local/share/openrepertoire` su Linux. Con la versione col codice, i file stanno accanto ad `app.py`.

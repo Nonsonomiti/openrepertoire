@@ -27,12 +27,35 @@ function pxTail(path) {   // le ultime due mosse col numero: "5.Nf3 Nc6" / "5...
     return out.join(' ');
 }
 function pxErr(code) {   // codici del server -> testo (HTML)
+    if (code === 'cancelled') return tr("annullato");
     if (code === 'not_found') return tr("Utente non trovato.");
     if (code === 'rate_limit') return tr("Troppe richieste: il sito chiede di aspettare un minuto.");
     if (code === 'bad_token') return tr("Token Lichess non valido: rimettilo da Corsi → Esplora → Database Lichess.");
     if (code === 'no_token') return tr("Serve il token Lichess (gratuito): impostalo da Corsi → Esplora → Database Lichess.");
     if (code === 'ssl_cert') return dbErrMsg('ssl_cert');
     return (tr("Errore") + ': <code>') + escHtml(String(code || '?')) + '</code>';
+}
+// Download in background: il server risponde subito con un job; qui se ne segue l'avanzamento.
+// onCount(n) a ogni lettura; la promessa si risolve col risultato del download.
+var pxJobs = {};
+function pxJob(job, onCount) {
+    let d = $.Deferred();
+    pxJobs[job.id] = true;
+    let poll = function() {
+        $.get('/api/jobs/' + job.id).done(function(j) {
+            if (onCount) onCount(j.count || 0);
+            if (j.state === 'done') { delete pxJobs[job.id]; d.resolve(j.result || {}); }
+            else setTimeout(poll, 600);
+        }).fail(function() { delete pxJobs[job.id]; d.resolve({ success: false, error: tr("il server non ha risposto.") }); });
+    };
+    poll();
+    return d.promise();
+}
+function pxCancelJobs() {
+    Object.keys(pxJobs).forEach(function(id) { pxPost('/api/jobs/' + id + '/cancel'); });
+}
+function pxCancelLink() {
+    return ' · <span class="sfn-clear" role="button" tabindex="0" onclick="pxCancelJobs()">' + tr("Annulla") + '</span>';
 }
 function pxBar(m) {   // vittorie Bianco / patte / vittorie Nero, come il database Lichess
     let g = m.games || 1;
@@ -164,7 +187,10 @@ function gmLoadState() {
         if (cc && !$('#acc-chesscom').val()) $('#acc-chesscom').val(cc.name);
         $('#acc-list').html(acc.map(function(a) {
             return '<div class="px-acc"><span>' + (a.site === 'lichess' ? 'Lichess' : 'Chess.com') + ' · <b>' + escHtml(a.name) + '</b> · ' + a.count +
-                (' ' + tr("partite")) + (a.synced ? (' · ' + tr("aggiornato") + ' ') + pxWhen(a.synced) : '') + '</span><button class="btn-delete" onclick="gmRemove(\'' + esc(a.key) +
+                (' ' + tr("partite")) + (a.synced ? (' · ' + tr("aggiornato") + ' ') + pxWhen(a.synced) : '') +
+                (a.all ? (' · ' + tr("tutte")) : (' · <span class="sfn-clear" role="button" tabindex="0" onclick="gmOlder(\'' + esc(a.site) + '\', \'' + esc(a.name) + '\')" title="' +
+                    tr("Scarica le partite precedenti alla più vecchia che hai") + '">' + tr("più vecchie") + '</span>')) +
+                '</span><button class="btn-delete" onclick="gmRemove(\'' + esc(a.key) +
                 ('\')" title="' + tr("Togli l'account e le sue partite") + '" aria-label="' + tr("Togli l'account") + '"><i class="ico i-x"></i></button></div>');
         }).join(''));
         $('#acc-head').text(acc.length ? (tr("Account") + ' · ') + acc.map(function(a) { return a.name + ' (' + a.count + ')'; }).join(', ') : tr("Account e download"));
@@ -189,23 +215,35 @@ function gmLoadState() {
 function gmSync() {
     let jobs = [['lichess', $('#acc-lichess').val().trim()], ['chesscom', $('#acc-chesscom').val().trim()]].filter(function(j) { return j[1]; });
     if (!jobs.length) { $('#acc-status').text(tr("Scrivi almeno un nome utente.")).css('color', 'var(--accent-red)'); return; }
+    gmDownload(jobs, 'new');
+}
+function gmOlder(site, name) { gmDownload([[site, name]], 'older'); }
+// mode 'new': solo le partite nuove dall'ultima volta (al primo download le ultime N);
+// 'older': N partite prima della piu' vecchia gia' scaricata
+function gmDownload(jobs, mode) {
+    if (gm.busy) return;
     let max = parseInt($('#acc-max').val(), 10), msgs = [];
     gm.accFolded = true;   // dopo un download il pannello resta aperto: mostra com'e' andata
+    gm.busy = true;
     $('#acc-sync').prop('disabled', true);
     let next = function() {
         let j = jobs.shift();
-        if (!j) { $('#acc-sync').prop('disabled', false); $('#acc-status').html(msgs.join('<br>')).css('color', 'var(--text-dim)'); gmLoadState(); return; }
+        if (!j) { gm.busy = false; $('#acc-sync').prop('disabled', false); $('#acc-status').html(msgs.join('<br>')).css('color', 'var(--text-dim)'); gmLoadState(); return; }
         let name = j[0] === 'lichess' ? 'Lichess' : 'Chess.com';
-        $('#acc-status').text((tr("Scarico da") + ' ') + name + ('… (' + tr("qualche secondo ogni cento partite") + ')')).css('color', 'var(--text-faint)');
-        pxPost('/api/games/sync', { site: j[0], user: j[1], max: max, full: true })
-            .done(function(r) {
-                msgs.push(name + ': ' + (r.success
-                    ? (r.added ? r.added + (r.added === 1 ? (' ' + tr("partita nuova")) : (' ' + tr("partite nuove"))) : tr("nessuna partita nuova")) + ' · ' + r.count + (' ' + tr("in tutto")) +
-                      (r.error ? (' · ' + tr("interrotto") + ': ') + pxErr(r.error) : '')
-                    : pxErr(r.error)));
-            })
-            .fail(function() { msgs.push(name + (': ' + tr("il server non ha risposto."))); })
-            .always(next);
+        let show = function(n) {
+            $('#acc-status').html(escHtml((tr("Scarico da") + ' ') + name + '… ' + (n ? n + ' ' + tr("partite") : '')) + pxCancelLink()).css('color', 'var(--text-faint)');
+        };
+        show(0);
+        let done = function(r) {
+            msgs.push(name + ': ' + (r.success
+                ? (r.added ? r.added + (r.added === 1 ? (' ' + tr("partita nuova")) : (' ' + tr("partite nuove"))) : tr("nessuna partita nuova")) + ' · ' + r.count + (' ' + tr("in tutto")) +
+                  (r.error ? (' · ' + tr("interrotto") + ': ') + pxErr(r.error) : '')
+                : pxErr(r.error)));
+            next();
+        };
+        pxPost('/api/games/sync', { site: j[0], user: j[1], max: max, mode: mode })
+            .done(function(r) { if (r.job) pxJob(r.job, show).done(done); else done(r); })
+            .fail(function(x) { done((x.responseJSON) || { success: false, error: tr("il server non ha risposto.") }); });
     };
     next();
 }
@@ -296,6 +334,15 @@ function opScan(refresh) {
     pxPost('/api/opponent/scan', { site: $('#opp-site').val(), user: user, max: parseInt($('#opp-max').val(), 10), color: op.color, refresh: !!refresh })
         .done(function(r) {
             if (!r.success) { $('#opp-status').html(pxErr(r.error)).css('color', 'var(--accent-red)'); return; }
+            if (r.job) {   // download in background: finito quello, si rilegge il resoconto
+                let show = function(n) { $('#opp-status').html(escHtml(tr("Scarico e analizzo le sue partite") + '… ' + (n ? n + ' ' + tr("partite") : '')) + pxCancelLink()).css('color', 'var(--text-faint)'); };
+                show(0);
+                pxJob(r.job, show).done(function(res) {
+                    if (!res.success) { $('#opp-status').html(pxErr(res.error)).css('color', 'var(--accent-red)'); return; }
+                    opScan(false);
+                });
+                return;
+            }
             op.key = r.key; op.report = r;
             $('#opp-status').html((tr("Partite scaricate") + ' ') + pxWhen(r.fetched) + (' · <span class="sfn-clear" role="button" tabindex="0" onclick="opScan(true)">' + tr("riscarica") + '</span>') +
                 (' · <span class="sfn-clear" role="button" tabindex="0" onclick="opRemove()">' + tr("dimentica") + '</span>')).css('color', 'var(--text-faint)');
@@ -858,7 +905,7 @@ function showDataDir() {
     $.get('/api/data_dir', function(r) {
         uiHtmlModal(tr("Cartella dei dati"),
             ('<p>' + tr("Corsi, ripassi, partite e impostazioni stanno in") + ':</p><p><b class="px-url">') + escHtml(r.path) + '</b></p>' +
-            ('<p class="panel-hint">' + tr("Per portarli su un altro computer copia i file di questa cartella (repertoire.json, personal.json, lichess_token.txt).") + ' ') +
+            ('<p class="panel-hint">' + tr("Per portarli su un altro computer copia i file di questa cartella (repertoire.json, personal.json, games.json, lichess_token.txt).") + ' ') +
             (tr("Se prima usavi la versione col codice, copia qui i file che avevi accanto ad app.py.") + '</p>'),
             [{ label: tr("Chiudi"), cls: 'btn-read' }, { label: tr("Apri la cartella"), fn: function() { pxPost('/api/data_dir'); } }]);
     });

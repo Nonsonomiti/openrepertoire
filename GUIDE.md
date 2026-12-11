@@ -148,7 +148,7 @@ Totals, accuracy, your study streak, recall rate over the last 14 days, accuracy
 
 ## 8. The Personal area
 
-Games, opponents and endgames are stored separately from your courses (`personal.json`). Build and Sparring need the [token](#10-lichess-token).
+Games, opponents and endgames are stored separately from your courses (`games.json` and `personal.json`). Build and Sparring need the [token](#10-lichess-token).
 
 **Games.** Enter your Lichess and/or Chess.com username and press Download: games are public, so no password is needed. The app compares them with your repertoire and shows:
 
@@ -157,7 +157,9 @@ Games, opponents and endgames are stored separately from your courses (`personal
 
 The board lets you browse what you played from each position, with results.
 
-**Opponent.** Enter the username of someone you're about to play and your colour. The app downloads their public games and tells you what they play, where they leave your repertoire, and which of your lines matter against them. "Review these lines" starts one session with just those.
+The first download fetches your latest games (100, 300, 1000 or 3000). After that, Download only fetches new games. "older", next to the account, adds games from before the oldest one you have; once you have them all it shows "all". Downloads run in the background: you see how many games have arrived and can cancel, and the games already downloaded are kept.
+
+**Opponent.** Enter the username of someone you're about to play and your colour. The app downloads their public games ("download again" only adds the new ones) and tells you what they play, where they leave your repertoire, and which of your lines matter against them. "Review these lines" starts one session with just those.
 
 **Build.** Create a repertoire without a course. On your turn you choose a move; on the opponent's turn the app shows their most played replies in the database and marks those still to cover. You set the threshold (for example, replies played in at least 5% of games). "Save this line" stores it and takes you back to the opponent's last branching point. Lines go into a course of yours, "My repertoire" by default, and you study them from Courses.
 
@@ -190,7 +192,8 @@ The token stays on your computer in `lichess_token.txt`.
 "⋯" menu → **Data folder** shows where everything is and opens it. To back up or move your data, copy these files:
 
 - `repertoire.json`: courses and progress
-- `personal.json`: games, opponents, endgames, notes
+- `personal.json`: endgames, notes, groups
+- `games.json`: downloaded games and opponents
 - `lichess_token.txt`: your token
 
 The default locations are `Library/Application Support/OpenRepertoire` in your home folder on a Mac, `%APPDATA%\OpenRepertoire` on Windows and `~/.local/share/openrepertoire` on Linux. With the source-code version, the files sit next to `app.py`.

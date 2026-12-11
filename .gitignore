@@ -4,6 +4,8 @@ repertoire.json.bak
 repertoire.json.tmp
 # area Personale (partite, avversari, finali) e impostazioni (PIN del telefono)
 personal.json*
+# partite scaricate e avversari (prima stavano in personal.json)
+games.json*
 settings.json*
 
 # Ignora i file di sistema del Mac
