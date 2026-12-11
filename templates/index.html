@@ -3166,7 +3166,23 @@
             setStatus("", null); $('#read-controls, #read-note').hide();
             updateTitle(); handleStep();
             prefetchNext();
+            loadRepAlternatives(v);
         });
+    }
+
+    // M6: le altre mosse del repertorio (altre linee, trasposizioni, rami dell'autore) per ogni mossa tua di
+    // questa linea. Giocarne una non e' un errore: si chiede di riprovare. Finche' la risposta non arriva
+    // vale la regola di prima (conta solo la mossa della linea).
+    let repAlts = { id: null, alts: {} };
+    function loadRepAlternatives(v) {
+        repAlts = { id: v.id, alts: {} };
+        $.ajax({ url: '/api/rep_alternatives', type: 'POST', contentType: 'application/json',
+                 data: JSON.stringify({ id: v.id }),
+                 success: function(res) { if (repAlts.id === v.id) repAlts.alts = (res && res.alts) || {}; } });
+    }
+    function repAlternativeAt(idx, uci) {
+        if (!currentVariation || repAlts.id !== currentVariation.id) return null;
+        return (repAlts.alts[idx] || []).find(a => a.uci.substring(0, 4) === uci) || null;
     }
 
     function updateTitle() {
@@ -3351,6 +3367,16 @@
         // prima era sempre donna e la partita interna si desincronizzava dalla linea.
         let move = game.move({ from: source, to: target, promotion: (isExpected && expectedMove.uci[4]) || 'q' });
         if (move === null) { cgPosition(board, game, lastPlayedUci(), false); syncTrainMovable(); return false; }
+
+        if (!isExpected && repAlternativeAt(moveIndex, source + target)) {
+            // Mossa giusta per il repertorio ma di un'altra linea: nessun errore, si riprova.
+            // La mossa della linea non si mostra: e' un ripasso, e con un errore vero la si vede comunque.
+            game.undo();
+            cgPosition(board, game, lastPlayedUci());
+            setStatus(`${move.san}: ${tr("è nel tuo repertorio, ma in un'altra linea. Qui si gioca un'altra mossa: riprova.")}`, 'info');
+            syncTrainMovable();
+            return false;
+        }
 
         if (!isExpected) {
             game.undo();

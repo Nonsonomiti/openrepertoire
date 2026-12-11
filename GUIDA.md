@@ -108,6 +108,8 @@ A quel punto la linea esce da "da imparare" e torna in **Ripassa** quando è il 
 
 **Mettere in pausa.** Una linea in pausa esce dal ripasso: niente scadenze, badge o ripasso casuale finché non la riprendi. La cadenza e le statistiche restano. La metti in pausa col pulsante **Pausa** mentre la ripassi, o con l'icona pausa sulla sua riga in Repertorio, che serve anche a riprenderla.
 
+**Mosse di un'altra linea.** Se nel ripasso giochi una mossa che il tuo repertorio prevede da quella posizione ma in un'altra linea (o in un ramo dell'autore), non conta come errore: l'app te lo dice e ti chiede di riprovare.
+
 **Saltare quello che sai.** In Repertorio → Personalizza grafica puoi attivare "Nel ripasso salta l'inizio già giocato bene oggi". Le linee che condividono le prime mosse partono da dove cambiano.
 
 ## 5. Gestire il repertorio
@@ -130,7 +132,7 @@ Quando esiste almeno un gruppo, in alto accanto al contatore dei ripassi compare
 
 **Crea / modifica → Nuova variante** apre l'editor. Gioca le mosse sulla scacchiera, poi scegli titolo, corso, capitolo e colore. Scrivendo un nome nuovo crei quel corso o capitolo. "Imposta posizione" ti fa partire da qualsiasi posizione: trascini i pezzi e imposti tratto, arrocchi ed en passant.
 
-**Cerca posizione** ti dice quali linee arrivano a una posizione: incolla un FEN o usa quello della scacchiera.
+**Cerca posizione** ti dice quali linee arrivano a una posizione: incolla un FEN o usa quello della scacchiera. Conta chi ha il tratto (con la sola disposizione dei pezzi valgono entrambi i lati), non arrocchi ed en passant.
 
 **Esporta / backup** scarica le linee in PGN: tutto, un corso, un capitolo o le linee che spunti a mano. Opzioni:
 
