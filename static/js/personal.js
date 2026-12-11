@@ -1,7 +1,7 @@
 // ===== AREA PERSONALE =====
 // Le funzioni che non partono da un corso: le tue partite (Lichess / Chess.com) contro il repertorio,
 // l'avversario da preparare, il repertorio costruito dal database, lo sparring, i finali contro la
-// tablebase. In fondo l'accesso dal telefono. Usa scacchiera e helper di index.html (makeBoard,
+// tablebase. In fondo l'accesso dal telefono. Usa scacchiera e helper dei file dei Corsi (core.js: makeBoard,
 // cgPosition, cgMovable, playUci, sanToUci, escHtml, esc, showToast, uiConfirm, openEditor...).
 // Vincolo del progetto: nelle varianti non si scrive testo; numeri e nomi delle aperture restano qui.
 

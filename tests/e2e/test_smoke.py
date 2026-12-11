@@ -1,0 +1,127 @@
+# Prova del browser (Playwright): l'interfaccia si carica senza errori JavaScript e il giro principale
+# della parte Corsi funziona davvero: corso d'esempio -> Impara -> Consolida (due passate) -> Ripassa.
+# In CI gira nel job "e2e"; in locale serve `pip install playwright` e `python -m playwright install
+# chromium` (senza Playwright il test si salta). CHROMIUM_PATH = un Chromium gia' installato.
+import os
+import threading
+
+import pytest
+
+sync_api = pytest.importorskip('playwright.sync_api')
+from werkzeug.serving import make_server  # noqa: E402
+
+TIMEOUT = 15000
+
+
+@pytest.fixture
+def server(app):
+    srv = make_server('127.0.0.1', 0, app.app, threaded=True)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    yield 'http://127.0.0.1:%d' % srv.server_port
+    srv.shutdown()
+
+
+@pytest.fixture
+def page(server):
+    with sync_api.sync_playwright() as p:
+        try:
+            browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or None)
+        except sync_api.Error as e:
+            if os.environ.get('CI'):   # in CI il browser deve esserci: niente salti silenziosi
+                raise
+            pytest.skip('Chromium di Playwright non installato: ' + str(e).splitlines()[0])
+        ctx = browser.new_context(viewport={'width': 1400, 'height': 1000}, locale='it-IT')
+        # niente rete esterna (analisi cloud di Lichess ecc.): la prova resta locale
+        ctx.route('**/*', lambda r: r.continue_() if r.request.url.startswith(server) else r.abort())
+        pg = ctx.new_page()
+        pg.set_default_timeout(TIMEOUT)
+        pg.errors = []
+        pg.on('pageerror', lambda e: pg.errors.append(str(e)))
+        pg.goto(server + '/')
+        yield pg
+        browser.close()
+
+
+def _square(page, sq):
+    """Centro della casa (es. 'e2') sulla scacchiera del training, dal lato di chi la guarda."""
+    box = page.locator('#board cg-board').bounding_box()
+    white = page.evaluate("board.state.orientation") == 'white'
+    f, r = ord(sq[0]) - 97, int(sq[1]) - 1
+    col, row = (f, 7 - r) if white else (7 - f, r)
+    size = box['width'] / 8
+    return box['x'] + (col + .5) * size, box['y'] + (row + .5) * size
+
+
+def _play(page, uci):
+    for sq in (uci[:2], uci[2:4]):
+        x, y = _square(page, sq)
+        page.mouse.click(x, y)
+
+
+def _state(page):
+    return page.evaluate("""() => ({phase, moveIndex, n: currentVariation && currentVariation.moves ? currentVariation.moves.length : 0,
+        can: canUserMove(), uci: currentVariation && currentVariation.moves && currentVariation.moves[moveIndex]
+                                 ? currentVariation.moves[moveIndex].uci : null})""")
+
+
+def _play_line(page, stop_selector):
+    """Gioca col mouse le mosse dell'utente finche' compare stop_selector (le altre le fa il computer;
+       in Impara il bottone "Avanti" sui commenti dell'avversario si preme)."""
+    for _ in range(200):
+        if page.locator(stop_selector).is_visible():
+            return
+        s = _state(page)
+        if s['can']:
+            before = s['moveIndex']
+            _play(page, s['uci'])
+            page.wait_for_function('moveIndex > %d || %s' % (before, "document.querySelector('%s') !== null" % stop_selector))
+        elif page.locator('#btn-avanti').is_visible() and not s['can']:
+            page.locator('#btn-avanti').click()
+        else:
+            page.wait_for_timeout(100)
+    raise AssertionError('linea non finita: %r' % _state(page))
+
+
+def test_impara_consolida_ripassa(page, server):
+    page.wait_for_function('typeof navTo === "function" && document.querySelector("#board cg-board")')
+    assert page.errors == []
+
+    # pagina vuota -> corso d'esempio (due linee)
+    page.locator('.btn-sample').click()
+    page.wait_for_function('cachedLists.repertoire.length === 2')
+    assert page.locator('.course-header').count() == 1
+
+    # Impara: prima linea, Fase 1 (mosse mostrate), poi due passate a memoria
+    page.locator('.navlink[data-nav="impara"]').click()
+    page.wait_for_function("phase === 'LEARN'")
+    first = page.evaluate('currentVariation.id')
+    _play_line(page, '#btn-start-consolidation')
+    page.locator('#btn-start-consolidation').click()
+    assert _state(page)['phase'] == 'CONSOLIDATE'
+    _play_line(page, '#btn-start-consolidation')      # "Passata 1 di 2 completata"
+    page.locator('#btn-start-consolidation').click()
+    _play_line(page, '.summary-title')
+    page.wait_for_function("document.querySelector('#review-result strong') !== null")   # valutata dal server
+    srs = page.evaluate('globalVariantsMap[%r].srs' % first)
+    assert srs['rep'] >= 1
+
+    # Ripassa: anticipata a oggi ("Ripassa adesso"), la linea si gioca senza aiuti
+    r = page.request.post(server + '/api/review_now', data={'ids': [first]})
+    assert r.json()['count'] == 1
+    page.reload()
+    page.wait_for_function('typeof navTo === "function" && cachedLists.review.length === 1')
+    page.locator('.navlink[data-nav="ripassa"]').click()
+    page.wait_for_function("phase === 'REVIEW' && currentVariation.id === %r" % first)
+    _play_line(page, '.summary-title')
+    page.wait_for_function("document.querySelector('#review-result strong') !== null")
+    assert page.evaluate('globalVariantsMap[%r].stats.reviews' % first) == 2
+    assert page.errors == []
+
+
+@pytest.mark.parametrize('nav', ['repertorio', 'esplora', 'stats', 'partite', 'avversario', 'costruisci', 'sparring', 'finali'])
+def test_ogni_vista_si_apre_senza_errori(page, nav):
+    page.wait_for_function('typeof navTo === "function"')
+    page.evaluate('n => navTo(n)', nav)
+    page.wait_for_timeout(300)
+    assert page.errors == []
