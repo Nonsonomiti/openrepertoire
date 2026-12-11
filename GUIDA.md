@@ -84,7 +84,9 @@ Le frecce e i cerchi disegnati dall'autore nel PGN compaiono da soli sulla scacc
 
 A quel punto la linea esce da "da imparare" e torna in **Ripassa** quando è il momento.
 
-**Come funziona la cadenza.** Non ti dai un voto: l'app conta gli errori. In un ripasso, nessun errore vale Facile, uno vale A fatica, due o più valgono Dimenticata. Una linea giocata bene torna dopo 6 ore, 1 giorno, 3 giorni, 7 giorni, poi a intervalli crescenti fino a un massimo di 6 mesi. Una linea dimenticata torna dopo 10 minuti e riparte dall'inizio della sequenza.
+**Come funziona la cadenza.** Non ti dai un voto: l'app conta gli errori in proporzione alle tue mosse della linea (senza l'inizio saltato). Nessun errore vale Facile. Un errore vale Ricordata se la linea ha almeno 10 tue mosse, altrimenti A fatica. Due o più errori valgono A fatica fino a un errore ogni quattro mosse, oltre valgono Dimenticata. Una linea giocata bene torna dopo 6 ore, 1 giorno, 3 giorni, 7 giorni, poi a intervalli crescenti fino a un massimo di 6 mesi. Una linea dimenticata non riparte da zero: il suo intervallo scende a circa un terzo (almeno 1 giorno), quindi una linea a 6 mesi torna dopo 54 giorni. Gli errori li ripeti subito, a fine linea. Ogni linea ha anche una facilità, che decide quanto crescono gli intervalli: scende un po' con gli errori e risale con i ripassi giusti.
+
+**Da ripassare oggi.** Una linea è da ripassare per tutta la giornata in cui scade, che finisce alle 4 del mattino: la mattina vedi già quelle che scadono stasera, e il contatore in alto le conta tutte. Fa eccezione il primo ripasso dopo averla imparata, che arriva dopo 6 ore esatte.
 
 **Durante l'allenamento:**
 
@@ -96,7 +98,9 @@ A quel punto la linea esce da "da imparare" e torna in **Ripassa** quando è il 
 
 **Leggere una linea.** Clicca una linea in Repertorio per scorrerla con i commenti, senza essere interrogato. Usa Spazio o le frecce. Le mosse nei commenti si cliccano per vederle sulla scacchiera; se il commento indica una posizione di partenza (i corsi esportati da Chessable la scrivono come FEN), le mosse che seguono partono da lì.
 
-**La lista a sinistra.** In Impara, Ripassa e nella lettura la lista segue i tuoi gruppi, e la linea successiva viene dall'ordine che vedi: si studia un gruppo alla volta.
+**La lista a sinistra.** In Impara, Ripassa e nella lettura la lista segue i tuoi gruppi, e la linea successiva viene dall'ordine che vedi: si studia un gruppo alla volta. In Ripassa le linee più in ritardo rispetto al loro intervallo vengono prima: corsi e capitoli sono in ordine di urgenza, e dentro ogni capitolo anche le linee. Se non finisci la lista, restano indietro quelle che possono aspettare.
+
+**Linee nuove al giorno.** In Repertorio → Personalizza grafica scegli quante linee nuove imparare al giorno (di serie 20, 0 = nessun limite). Raggiunto il limite, Impara si ferma e te lo dice, così nei giorni dopo non ti arriva una valanga di ripassi. **Continua comunque** toglie il limite fino a domani.
 
 **Ripassare in anticipo.** Prima di un torneo, l'icona dell'orologio su un corso o un capitolo rende le sue linee ripassabili subito. Il resto della cadenza non cambia.
 

@@ -1134,9 +1134,9 @@ function egFinish(success, text) {
     eg.active = false; eg.busy = false;
     cgMovable(eg.board, eg.game, null);
     egStatus(text, success ? 'good' : 'bad');
-    let q = !success ? 1 : (eg.mistakes === 0 ? 5 : (eg.mistakes === 1 ? 3 : 1));   // come i ripassi delle linee
-    let e = eg.cur;
-    pxPost('/api/endgames/review', { id: e.id, quality: q }).done(function(r) {
+    // come i ripassi delle linee: il server valuta gli errori in proporzione alle tue mosse
+    let e = eg.cur, body = success ? { id: e.id, errors: eg.mistakes, moves: eg.userMoves } : { id: e.id, quality: 1 };
+    pxPost('/api/endgames/review', body).done(function(r) {
         e.srs = r.srs; e.stats = r.stats;
         egRenderList();
         let nextBtn = eg.queue.length ? ('<button class="btn" onclick="egStart(eg.queue.shift())">' + tr("Prossima posizione") + '<span class="kbd">' + tr("Spazio") + '</span></button>') : '';

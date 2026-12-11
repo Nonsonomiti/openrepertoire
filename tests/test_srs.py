@@ -45,26 +45,78 @@ def test_qualita_3_riduce_la_facilita_ma_avanza(app):
     s = app.update_srs({'rep': 2, 'interval': 1, 'ease': 2.5}, 3)
     assert s['rep'] == 3
     assert s['interval'] == 3
-    assert s['ease'] == pytest.approx(2.36)
+    assert s['ease'] == pytest.approx(2.35)
 
 
-def test_errore_grave_azzera_e_torna_fra_10_minuti(app):
-    s = app.update_srs({'rep': 6, 'interval': 141, 'ease': 2.5}, 1)
-    assert s['rep'] == 0
-    assert s['interval'] == pytest.approx(10 / 1440)
-    mins = _days_until(s) * 1440
-    assert 9.5 < mins <= 10.01   # non "adesso": esce dalla lista di oggi
-    assert s['ease'] < 2.5
+# --- M2: errore grave = intervallo accorciato, non ripartenza da zero ---
 
-
-def test_dopo_un_errore_si_riparte_dai_passi_brevi(app):
-    s = app.update_srs({'rep': 6, 'interval': 141, 'ease': 2.5}, 0)
+def test_errore_grave_su_linea_lunga_accorcia_a_un_terzo(app):
+    s = app.update_srs({'rep': 8, 'interval': 180, 'ease': 2.5}, 1)
+    assert s['interval'] == 54                     # 180 x 0.3
+    assert s['rep'] == 8                           # resta consolidata
+    assert _days_until(s) == pytest.approx(54, abs=0.01)
+    assert s['ease'] == pytest.approx(2.3)
+    # il ripasso dopo riparte da 54 x facilita', non da 6 ore / 1 / 3 / 7 giorni
     s = app.update_srs(s, 4)
+    assert s['interval'] == round(54 * 2.3)
+
+
+def test_errore_grave_minimo_un_giorno(app):
+    for srs in ({'rep': 1, 'interval': 0.25, 'ease': 2.5}, {'rep': 0, 'interval': 10 / 1440, 'ease': 2.5}, {}):
+        s = app.update_srs(srs, 0)
+        assert s['interval'] == 1
+        assert 0.99 < _days_until(s) <= 1.0001     # domani, non fra 10 minuti
+
+
+def test_errore_su_intervallo_breve_riprende_dai_passi(app):
+    # 7 giorni -> 2 giorni, poi i passi brevi da li': 3, 7, poi x facilita'
+    s = app.update_srs({'rep': 4, 'interval': 7, 'ease': 2.5}, 1)
+    assert s['interval'] == 2
+    seq = []
+    for _ in range(3):
+        s = app.update_srs(s, 4)
+        seq.append(s['interval'])
+    assert seq[:2] == [3, 7]
+    assert seq[2] == round(7 * s['ease'])
+
+
+def test_errore_non_rende_la_linea_di_nuovo_da_imparare(app):
+    v = {'srs': app.new_srs(), 'stats': app.default_stats()}
+    app.apply_review(v, 5)
+    app.apply_review(v, 1)
+    assert v['srs']['rep'] > 0
+    assert not app.mai_studiata(v)
+
+
+# --- M2: facilita' che recupera ---
+
+def test_facilita_recupera_dopo_due_errori(app):
+    s = {'rep': 8, 'interval': 100, 'ease': 2.5}
+    s = app.update_srs(s, 1)
+    s = app.update_srs(s, 1)
+    assert s['ease'] == pytest.approx(2.1)        # prima: 2.5 - 0.54 - 0.54 = 1.42
+    for _ in range(8):
+        s = app.update_srs(s, 4)
+    assert s['ease'] == pytest.approx(2.5)        # Ricordata: +0.05 fino a 2.5
+    s = app.update_srs(s, 4)
+    assert s['ease'] == pytest.approx(2.5)        # non oltre col solo "Ricordata"
+
+
+def test_facilita_bloccata_al_minimo_dai_dati_vecchi_risale(app):
+    s = app.update_srs({'rep': 6, 'interval': 20, 'ease': 1.3}, 5)
+    assert s['ease'] == pytest.approx(1.4)
+    s = app.update_srs({'rep': 6, 'interval': 20, 'ease': 1.3}, 4)
+    assert s['ease'] == pytest.approx(1.35)
+
+
+def test_dati_vecchi_in_riapprendimento_restano_validi(app):
+    # linea sbagliata con la 1.1.5: rep 0, intervallo 10 minuti. Il ripasso giusto riparte dai passi.
+    s = app.update_srs({'rep': 0, 'interval': 10 / 1440, 'ease': 1.96}, 5)
     assert (s['rep'], s['interval']) == (1, 0.25)
 
 
 def test_facilita_non_scende_sotto_1_3(app):
-    s = {'ease': 1.35}
+    s = {'ease': 1.45}
     for _ in range(5):
         s = app.update_srs(s, 0)
     assert s['ease'] == pytest.approx(1.3)
@@ -89,7 +141,7 @@ def test_apply_review_aggiorna_statistiche(app):
     st = v['stats']
     assert (st['reviews'], st['correct'], st['lapses'], st['last_quality']) == (2, 1, 1, 1)
     assert [h['q'] for h in st['history']] == [5, 1]
-    assert v['srs']['rep'] == 0
+    assert v['srs']['interval'] == 1
 
 
 def test_apply_review_tiene_solo_le_ultime_20(app):

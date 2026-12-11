@@ -250,6 +250,9 @@
                             <input type="range" id="anim-speed-slider" min="0" max="800" step="20" value="200" oninput="$('#anim-speed-val').text(animSpeedLabel(this.value))" onchange="changeAnimSpeed()" style="width: 100%;">
                             <label class="exp-sel-lab" style="margin-top:14px;"><input type="checkbox" id="sound-toggle" onchange="toggleSound(this.checked)"><span>Suoni delle mosse</span></label>
                             <label class="exp-sel-lab"><input type="checkbox" id="skip-toggle" onchange="toggleSkipKnown(this.checked)"><span>Nel ripasso salta l'inizio già giocato bene oggi <span style="opacity:.7;">(le linee che condividono le prime mosse partono da dove cambiano)</span></span></label>
+                            <label class="edit-lab" for="new-per-day">Linee nuove al giorno</label>
+                            <input type="number" id="new-per-day" class="import-select" min="0" max="999" step="1" value="20" onchange="changeNewPerDay()" aria-describedby="new-per-day-hint">
+                            <p class="panel-hint" id="new-per-day-hint">Impara si ferma dopo queste linee nuove al giorno; 0 = nessun limite.</p>
                         </div>
                     </div>
                 </div>
@@ -698,6 +701,7 @@
     let phase = 'NONE';
     let madeMistake = false;
     let mistakeCount = 0;        // mosse distinte sbagliate nella variante: da qui esce la valutazione
+    let userMovesAsked = 0;      // tue mosse interrogate (senza l'inizio saltato): la valutazione e' in proporzione
     let reviewSession = false;   // true solo quando si RIPASSA (rep>0), non quando si impara
     let mistakeReviewQueue = []; 
     let mistakeReviewRound = 0;        // NUOVO: Conta 0, 1, 2 (i tre cicli)
@@ -795,12 +799,86 @@
         applyTheme(saved);
     }
 
-    // Intervallo previsto (replica update_srs lato server: LEARN_STEPS + tetto MAX_INTERVAL)
-    const LEARN_STEPS = [0.25, 1, 3, 7], RELEARN_STEP = 10 / 1440, MAX_INTERVAL = 180;
-    function predictInterval(srs, q) {
-        srs = srs || {}; let rep = srs.rep || 0, interval = srs.interval || 0, ease = srs.ease || 2.5;
-        if (q < 3) return RELEARN_STEP;
-        return Math.min(rep < LEARN_STEPS.length ? LEARN_STEPS[rep] : Math.round(interval * ease), MAX_INTERVAL);
+    // Giornata di studio (come DAY_START_HOUR in app.py): finisce alle 4 del mattino. "Da ripassare oggi"
+    // = scaduta adesso, o a giorni e in scadenza entro fine giornata: la mattina vedi gia' le linee di
+    // stasera. I passi a ore (le 6 ore dopo la prima volta) restano all'ora esatta.
+    const DAY_START_HOUR = 4;
+    let _day = { s: 0, e: 0 };
+    function studyDay() {   // { s: inizio, e: fine } della giornata in corso, in ms
+        let n = Date.now();
+        if (n < _day.s || n >= _day.e) {
+            let d = new Date(n - DAY_START_HOUR * 3600000); d.setHours(DAY_START_HOUR, 0, 0, 0);
+            let e = new Date(d.getTime()); e.setDate(e.getDate() + 1);
+            _day = { s: d.getTime(), e: e.getTime() };
+        }
+        return _day;
+    }
+    function isDue(srs) {
+        if (!srs || !srs.next_review) return false;
+        let t = new Date(srs.next_review).getTime();
+        return t <= Date.now() || ((+srs.interval || 0) >= 1 && t < studyDay().e);
+    }
+    // Ritardo rispetto all'intervallo (come overdue() in app.py): 3 giorni su una linea a 2 contano piu'
+    // che su una a 100. La coda di Ripassa parte dalle piu' in ritardo, a blocchi di corso e capitolo
+    // nell'ordine della loro linea piu' urgente: la lista a sinistra li mostra cosi' e la prossima
+    // variante la segue.
+    function overdueOf(v, now) {
+        let s = v.srs || {}, t = new Date(s.next_review).getTime();
+        return isNaN(t) ? 0 : (now - t) / 86400000 / Math.max(+s.interval || 0, 1);
+    }
+    function reviewQueue(list) {
+        let now = Date.now(), u = {};
+        list.forEach(function(v) { u[v.id] = overdueOf(v, now); });
+        let courses = new Map(), out = [];
+        list.slice().sort(function(a, b) { return u[b.id] - u[a.id]; }).forEach(function(v) {
+            let c = v.course || 'Varie', ch = v.chapter || 'Generale';
+            if (!courses.has(c)) courses.set(c, new Map());
+            let m = courses.get(c);
+            if (!m.has(ch)) m.set(ch, []);
+            m.get(ch).push(v);
+        });
+        courses.forEach(function(m) { m.forEach(function(vs) { out.push.apply(out, vs); }); });
+        return out;
+    }
+    // Linee nuove al giorno (Personalizza; 0 = nessun limite): Impara si ferma quando ne hai imparate
+    // tante oggi, per non trovarti una valanga di ripassi nei giorni dopo. "Continua comunque" lo
+    // supera fino a domani. Imparata oggi = il suo primo ripasso e' di oggi.
+    let newPerDay = parseInt(lsGet('newPerDay') || '20', 10), _limitOffDay = +lsGet('newLimitOff') || 0, _afterLimit = null;
+    if (!(newPerDay >= 0)) newPerDay = 20;
+    function changeNewPerDay() {
+        let n = parseInt($('#new-per-day').val(), 10);
+        newPerDay = n >= 0 ? Math.min(n, 999) : 20;
+        $('#new-per-day').val(newPerDay);
+        lsSet('newPerDay', String(newPerDay));
+    }
+    function newToday() {
+        let s = studyDay().s, n = 0;
+        for (let id in globalVariantsMap) {
+            let st = globalVariantsMap[id].stats, h = st && st.history;
+            if (h && h.length && (st.reviews || 0) <= h.length && new Date(h[0].date).getTime() >= s) n++;
+        }
+        return n;
+    }
+    function newLimitReached(extra) {
+        return newPerDay > 0 && _limitOffDay !== studyDay().s && newToday() + (extra || 0) >= newPerDay;
+    }
+    function newLimitHtml(n) {
+        return `<div class="anno-end">${tr("Oggi hai imparato")} ${n} ${n === 1 ? tr("linea nuova") : tr("linee nuove")} (${tr("limite")} ${newPerDay}${tr(": si cambia in Repertorio → Personalizza")}). ${tr("Domani ne arrivano altre: intanto ripassa quelle che sai.")}</div>
+                <div class="px-save-row"><button class="btn btn-read" id="btn-new-anyway">${tr("Continua comunque")}</button></div>`;
+    }
+    $(document).on('click', '#btn-new-anyway', function() {
+        _limitOffDay = studyDay().s; lsSet('newLimitOff', String(_limitOffDay));
+        let f = _afterLimit; _afterLimit = null;
+        if (f) f();
+    });
+    // Tue mosse da giocare in una linea a partire dalla mossa `from` (per la valutazione in proporzione)
+    function userMovesFrom(v, from) {
+        let user = v.perspective === 'white' ? 'w' : 'b', t = (v.startFen || '').split(' ')[1] === 'b' ? 'b' : 'w', n = 0;
+        for (let i = 0; i < (v.moves || []).length; i++) {
+            let turn = i % 2 === 0 ? t : (t === 'w' ? 'b' : 'w');
+            if (i >= from && turn === user && v.moves[i].uci !== '0000') n++;
+        }
+        return n;
     }
     function intervalLabel(d) {
         if (d < 1 / 24) { let m = Math.max(1, Math.round(d * 1440)); return m === 1 ? tr("1 minuto") : m + (' ' + tr("minuti")); }
@@ -883,8 +961,14 @@
             let all = cachedLists.repertoire || [];
             if (!all.length) return none(tr("Nessuna variante: importa un corso dal Repertorio."));
             let firstNew = all.find(function(v) { return !isLearned(v); });
+            if (firstNew && newLimitReached()) return limitStop(function() { startQueue('learn'); }, none);
             startTraining((firstNew || all[0]).id, 'repertoire');
         }
+    }
+    function limitStop(retry, none) {   // limite delle nuove raggiunto: niente linea nuova, solo l'avviso
+        none ? none(tr("Basta linee nuove per oggi.")) : setStatus(tr("Basta linee nuove per oggi."), 'good');
+        _afterLimit = retry;
+        $('#annotation-box').html(newLimitHtml(newToday())).show();
     }
 
     // Anticipa a ORA il ripasso di un corso (chapter null) o di un suo capitolo. Non tocca la
@@ -926,6 +1010,12 @@
         showView('train');
         renderSessionSidebar('course', true);
         let firstNew = all.find(function(v) { return !isLearned(v); });
+        if (firstNew && newLimitReached()) {
+            currentVariation = null; resetTrainBoard();
+            $('#train-head').hide(); $('#train-chips').empty(); $('#read-controls, #read-note').hide(); $('#move-progress').empty();
+            $('#title').text(title || tr("Impara"));
+            return limitStop(function() { learnList(all, course, title); });
+        }
         startTraining((firstNew || all[0]).id, 'course');
     }
     // Sessione su varianti scelte da fuori (dall'area Personale: le linee che servono contro un
@@ -1440,7 +1530,7 @@
     function srsState(v) {
         if (v && v.paused) return { cls: 'srs-paused', lab: tr("in pausa") };
         if (!isLearned(v)) return { cls: 'srs-new', lab: tr("da imparare") };
-        if (v.srs && v.srs.next_review && new Date(v.srs.next_review).getTime() <= Date.now()) return { cls: 'srs-due', lab: tr("da ripassare") };
+        if (isDue(v.srs)) return { cls: 'srs-due', lab: tr("da ripassare") };
         return { cls: 'srs-ok', lab: tr("programmata") };
     }
     function countMeta(vs) {   // "42 · 3 da ripassare" sulle intestazioni di corso e capitolo
@@ -1559,9 +1649,10 @@
         list.innerHTML = html || ('<p class="empty-msg">' + tr("Nessuna variante presente.") + '</p>');
         // Sidebar coi gruppi: la lista della sessione prende l'ordine dell'albero, cosi' "prossima
         // variante" va gruppo per gruppo come la vedi (una variante in due gruppi conta al primo).
-        if (isSession && treeMode) {
+        // Senza gruppi, in Ripassa: i blocchi corso/capitolo come li vedi (gia' per ritardo, reviewQueue).
+        if (isSession && (treeMode || mode === 'review')) {
             let seen = {}, order = [];
-            keyOrder.forEach(function(k) { courseVars[k].forEach(function(v) { if (!seen[v.id]) { seen[v.id] = 1; order.push(v); } }); });
+            (treeMode ? keyOrder : Object.keys(grouped)).forEach(function(k) { courseVars[k].forEach(function(v) { if (!seen[v.id]) { seen[v.id] = 1; order.push(v); } }); });
             if (order.length === dataArray.length) order.forEach(function(v, i) { dataArray[i] = v; });
         }
         updateVarSelUI();   // la lista si ridisegna spesso: tiene allineato il contatore
@@ -1712,7 +1803,7 @@
         // learn/review ricalcolati dallo stato attuale (come fa /api/due), cosi' valgono anche dopo i ripassi
         let rep = _allRep.filter(inFocus);
         cachedLists = { learn: rep.filter(function(v) { return !isLearned(v); }),
-                        review: rep.filter(function(v) { return srsState(v).cls === 'srs-due'; }), repertoire: rep };
+                        review: reviewQueue(rep.filter(function(v) { return srsState(v).cls === 'srs-due'; })), repertoire: rep };
         $('#rep-count').text(rep.length);
         renderFocusSel();
         renderRepertoire();
@@ -1974,7 +2065,7 @@
         let streakHtml = s.streak ? `<div class="stats-streak"><b>${s.streak}</b> ${s.streak === 1 ? tr("giorno") : tr("giorni di fila")} ${tr("di studio")}${s.studied_today ? '' : (' · ' + tr("ripassa qualcosa oggi per non interrompere la serie"))}</div>` : '';
         let kpiHtml = kpis.map(k => `<div class="kpi"><div class="kpi-val">${k[1]}</div><div class="kpi-lab">${k[0]}</div></div>`).join('');
 
-        let today = new Date(); today.setHours(0, 0, 0, 0);
+        let today = new Date(studyDay().s); today.setHours(0, 0, 0, 0);   // dopo mezzanotte e' ancora "ieri" fino alle 4
         let days = [], max = 1;
         for (let i = 0; i < 14; i++) {
             let d = new Date(today.getTime() + i * 86400000);
@@ -3070,6 +3161,7 @@
                 replayTo(game, moveIndex);
                 $('#train-chips').append(('<span>' + tr("Saltate") + ' ') + skip.skipped + (skip.skipped === 1 ? (' ' + tr("mossa già giocata")) : (' ' + tr("mosse già giocate"))) + (' ' + tr("oggi") + '</span>'));
             }
+            userMovesAsked = userMovesFrom(currentVariation, moveIndex);
             cgPosition(board, game, lastPlayedUci(), false);
             setStatus("", null); $('#read-controls, #read-note').hide();
             updateTitle(); handleStep();
@@ -3419,28 +3511,44 @@
         let isTraining = (phase !== 'READ');
 
         // Valutazione AUTOMATICA dagli errori commessi: l'autovalutazione stile Anki (submitQuality
-        // + tasti 1-4) e' sospesa. Ripasso: 0 errori = ricordata, 1 = a fatica, 2+ = dimenticata.
+        // + tasti 1-4) e' sospesa. Ripasso: la decide il server (quality_from_errors) dagli errori in
+        // proporzione alle tue mosse interrogate: 1 errore su 25 non vale come 1 su 5.
         // Apprendimento (prima volta): gli errori sono attesi, non si penalizza la cadenza.
+        let learnedNow = false;
         if (isTraining && !currentVariation.reviewedFlag) {
             currentVariation.reviewedFlag = true;
-            let q = reviewSession ? (mistakeCount === 0 ? 5 : (mistakeCount === 1 ? 3 : 1))
-                                  : (madeMistake ? 4 : 5);
-            let giorni = predictInterval(currentVariation.srs, q);
-            html += `<div class="review-recent">${tr("Valutata")} <strong style="color:${qualityColor(q)}">${qualityLabel(q)}</strong>
-                     (${mistakeCount === 0 ? tr("nessun errore") : mistakeCount + (mistakeCount === 1 ? (' ' + tr("errore")) : (' ' + tr("errori")))})
-                     · ${tr("prossimo ripasso")} ${giorni ? (tr("tra") + ' ') + intervalLabel(giorni) : tr("oggi stesso")}</div>`;
+            learnedNow = !reviewSession;
+            let errTxt = mistakeCount === 0 ? tr("nessun errore") : mistakeCount + (mistakeCount === 1 ? (' ' + tr("errore")) : (' ' + tr("errori")));
+            if (reviewSession && userMovesAsked) errTxt += ' ' + tr("in") + ' ' + userMovesAsked + ' ' + (userMovesAsked === 1 ? tr("mossa") : tr("mosse"));
+            html += `<div class="review-recent" id="review-result">${errTxt}</div>`;
             let reviewed = currentVariation;
+            let body = reviewSession ? { id: reviewed.id, errors: mistakeCount, moves: userMovesAsked }
+                                     : { id: reviewed.id, quality: madeMistake ? 4 : 5 };
             $.ajax({
                 url: '/api/review', type: 'POST', contentType: 'application/json',
-                data: JSON.stringify({ id: reviewed.id, quality: q }),
-                success: function(r) { onReviewed(reviewed, r); },
+                data: JSON.stringify(body),
+                success: function(r) {
+                    onReviewed(reviewed, r);
+                    if (currentVariation === reviewed)
+                        $('#review-result').html(`${tr("Valutata")} <strong style="color:${qualityColor(r.quality)}">${qualityLabel(r.quality)}</strong>
+                            (${errTxt}) · ${tr("prossimo ripasso")} ${tr("tra")} ${intervalLabel(r.srs.interval)}`);
+                },
                 error: function() { reviewed.reviewedFlag = false; }
             });
         }
 
-        // READ, fine apprendimento o già valutata: solo navigazione
+        // READ, fine apprendimento o già valutata: solo navigazione. In Impara la prossima linea
+        // NUOVA si ferma al limite giornaliero (la valutazione di questa e' ancora in viaggio: +1).
         let nextVar = getNextVariation();
-        if (nextVar) html += `<button class="btn btn-success" id="btn-next-var">${tr("Prossima variante")}<span class="kbd">${tr("Spazio")}</span></button>`;
+        let limited = nextVar && isTraining && !isLearned(nextVar) && !(sessionKind === 'course' && sessionReview)
+                      && newLimitReached(learnedNow ? 1 : 0);
+        if (limited) {
+            html += newLimitHtml(newToday() + (learnedNow ? 1 : 0));
+            let mode = currentListMode, nextId = nextVar.id;
+            _afterLimit = function() { clearPreview(); startTraining(nextId, mode); };
+            nextVar = null;
+        }
+        else if (nextVar) html += `<button class="btn btn-success" id="btn-next-var">${tr("Prossima variante")}<span class="kbd">${tr("Spazio")}</span></button>`;
         else html += `<div class="anno-end">${tr("Hai concluso questo elenco.")}</div>`;
 
         $('#annotation-box').html(html).show();
@@ -3651,6 +3759,7 @@
         i18nApply(); initTheme(); initBoard(); initBoardSize(); initAnimSpeed(); initPanelSizes();
         $('#sound-toggle').prop('checked', soundOn);
         $('#skip-toggle').prop('checked', skipKnown);
+        $('#new-per-day').val(newPerDay);
         $('#explore-note, #read-note').html(noteEditorHtml());
         loadNotes();
         loadDueVariations();
