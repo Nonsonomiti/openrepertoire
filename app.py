@@ -1,6 +1,7 @@
 from flask import Flask, render_template, request, jsonify, Response, redirect
 import chess
 import chess.pgn
+import copy
 import io
 import json
 import os
@@ -60,7 +61,8 @@ app = Flask(__name__,
             static_folder=os.path.join(RES_DIR, 'static'),
             instance_path=DATA_DIR)   # evita os.getcwd() (avvio robusto da qualsiasi cwd)
 
-DATA_FILE = os.path.join(DATA_DIR, "repertoire.json")
+DATA_FILE = os.path.join(DATA_DIR, "repertoire.json")       # le linee: mosse e commenti
+PROGRESS_FILE = os.path.join(DATA_DIR, "progress.json")     # lo stato di ripasso di ogni linea
 # Area "Personale" (partite, avversari, finali) in un file a parte: i corsi restano in repertoire.json
 PERSONAL_FILE = os.path.join(DATA_DIR, "personal.json")
 GAMES_FILE = os.path.join(DATA_DIR, "games.json")         # partite scaricate e avversari
@@ -132,9 +134,8 @@ MSG_EN = {
 def tr(s):
     return MSG_EN.get(s, s) if current_lang() == 'en' else s
 
-def load_data(path=None):
+def _read_json(path):
     # Prova il file principale, poi il backup .bak se corrotto/mancante
-    path = path or DATA_FILE
     for p in (path, path + ".bak"):
         if os.path.exists(p):
             try:
@@ -144,45 +145,391 @@ def load_data(path=None):
                 continue
     return {}
 
+def _is_rep(path):
+    return path is None or os.path.abspath(path) == os.path.abspath(DATA_FILE)
+
+def load_data(path=None):
+    """Senza path: il repertorio intero, linee + stato di ripasso ({id: {course, ..., moves, srs, stats,
+       paused}}), da modificare e risalvare con save_data. Con path: un file JSON qualsiasi dei dati.
+       Le liste moves sono condivise con la cache delle linee: si sostituiscono, mai modificarle sul posto."""
+    if not _is_rep(path):
+        return _read_json(path)
+    return _merge(lines_view(), progress_view())
+
 # ===== Scritture concorrenti =====
 # Il server e' threaded (computer + telefono, due clic rapidi): ogni route che fa load -> modifica -> save
-# di repertoire.json o personal.json la fa tutta sotto _data_lock, altrimenti una delle due modifiche si
-# perde. _save_lock protegge il singolo salvataggio (il .tmp e' uno per file). Ordine dei lock:
+# di repertoire.json, progress.json o personal.json la fa tutta sotto _data_lock, altrimenti una delle due
+# modifiche si perde. _save_lock protegge il singolo salvataggio (il .tmp e' uno per file). Ordine dei lock:
 # _games_lock -> _data_lock -> _save_lock; mai il contrario (le route sotto _data_lock non leggono games.json).
 _data_lock = threading.RLock()
 _save_lock = threading.RLock()
 
 def locked(fn):
-    """Route che modifica repertoire.json/personal.json: una alla volta."""
+    """Route che modifica repertoire.json/progress.json/personal.json: una alla volta."""
     @functools.wraps(fn)
     def wrapper(*a, **kw):
         with _data_lock:
             return fn(*a, **kw)
     return wrapper
 
-def save_data(data, path=None):
+def _write_json(data, path):
     # Scrittura atomica: tmp + fsync + rename, con backup del precedente in .bak
-    path = path or DATA_FILE
     with _save_lock:
         _daily_backup(path)
         tmp = path + ".tmp"
         with open(tmp, 'w') as f:
-            json.dump(data, f, separators=(',', ':'))
+            # dumps + una write: json.dump scrive a pezzi con l'encoder in Python puro, 5-6 volte piu' lento
+            f.write(json.dumps(data, separators=(',', ':')))
             f.flush()
             os.fsync(f.fileno())
         if os.path.exists(path):
             os.replace(path, path + ".bak")
         os.replace(tmp, path)
+        if _is_rep(path):
+            _lines_gen[0] += 1
+        elif os.path.abspath(path) == os.path.abspath(PROGRESS_FILE):
+            _progress_gen[0] += 1
+
+def save_data(data, path=None):
+    """Senza path: salva il repertorio (come lo da' load_data) nei suoi due file. Con path: quel file."""
+    if not _is_rep(path):
+        return _write_json(data, path)
+    lines, prog = _split(data)
+    on_disk = lines_view()   # prima di _save_lock: lines_view puo' prendere _data_lock (ordine dei lock)
+    with _save_lock:
+        _backup_pair()
+        old = _read_json(PROGRESS_FILE)
+        # Prima i progressi, poi le linee. Una linea che sparisce (eliminata, o ri-collocata perche'
+        # le mosse sono cambiate) tiene il suo stato fino al salvataggio dopo: se l'app si chiude fra
+        # le due scritture, repertoire.json e' ancora quello di prima e nessuna linea perde la cadenza.
+        keep = {vid: e for vid, e in old.items() if vid in on_disk and vid not in lines} if isinstance(old, dict) else {}
+        _write_json({**keep, **prog}, PROGRESS_FILE)
+        _write_json(lines, DATA_FILE)
+
+# ===== Il repertorio in due file: linee e progressi =====
+# repertoire.json = le LINEE: {id: {course, chapter, title, perspective, startFen, moves}}. E' il file grosso
+#   (mosse e commenti) e cambia solo quando importi, modifichi, sposti o elimini.
+# progress.json = lo STATO DI RIPASSO: {id: {srs, stats, paused}}. Cambia a ogni ripasso, ed e' piccolo:
+#   un ripasso, una pausa o "ripassa adesso" riscrivono solo lui (prima riscrivevano tutto il repertorio,
+#   1-2 s a ripasso sui repertori grandi) e l'albero di Esplora resta valido.
+# I due file letti restano in memoria finche' non cambiano (lines_view, progress_view). Fino alla 1.1.5
+# stava tutto in repertoire.json: la prima lettura lo divide da sola (_migrate_lines), dopo una copia intera.
+PROGRESS_KEYS = ('srs', 'stats', 'paused')
+_lines_gen = [0]                   # salgono a ogni nostra scrittura: le cache non si fidano solo di mtime
+_progress_gen = [0]                # (FAT, HFS+: 1-2 s)
+_lines_cache = [(None, None)]      # [(chiave, dati)]: una tupla sola, sostituita in un colpo (thread)
+_progress_cache = [(None, None)]
+
+def _lines_key():
+    return (_file_sig(DATA_FILE), _lines_gen[0])
+
+def _progress_key():
+    return (_file_sig(PROGRESS_FILE), _progress_gen[0])
+
+def lines_view():
+    """Le linee di repertoire.json, CONDIVISE fra le richieste: solo da leggere. Per modificarle:
+       load_data() / save_data(), o progress.json per lo stato di ripasso."""
+    key = _lines_key()   # prima di leggere: se il file cambia intanto, la prossima volta si rilegge
+    cached_key, lines = _lines_cache[0]
+    if cached_key != key:
+        lines = _read_json(DATA_FILE)
+        if not isinstance(lines, dict):
+            lines = {}
+        if _needs_migration(lines):
+            lines, key = _migrate_lines()
+        _lines_cache[0] = (key, lines)
+    return lines
+
+def progress_view():
+    """progress.json, CONDIVISO fra le richieste come lines_view: solo da leggere."""
+    lines_view()   # repertoire.json del formato vecchio: prima si divide (una volta sola)
+    key = _progress_key()
+    cached_key, prog = _progress_cache[0]
+    if cached_key != key:
+        prog = _read_json(PROGRESS_FILE)
+        if not isinstance(prog, dict):
+            prog = {}
+        _progress_cache[0] = (key, prog)
+    return prog
+
+def load_progress():
+    """progress.json da modificare e risalvare con save_progress. Le schede sono quelle della cache:
+       si cambiano con prog[vid] = e = _entry(prog, vid), che ne da' una copia."""
+    return dict(progress_view())
+
+def save_progress(prog):
+    with _save_lock:
+        _backup_pair()
+        _write_json(prog, PROGRESS_FILE)
+        _progress_cache[0] = (_progress_key(), dict(prog))   # il prossimo ripasso non rilegge il file
+
+def _entry_view(prog, vid):
+    """Stato di ripasso di una linea, SOLO DA LEGGERE (puo' mancare tutto: linea nuova)."""
+    e = prog.get(vid)
+    if not isinstance(e, dict):   # linea senza stato (nuova) o ancora nel formato vecchio
+        line = lines_view().get(vid) or {}
+        e = {k: line[k] for k in PROGRESS_KEYS if k in line}
+    return e
+
+def _entry(prog, vid):
+    """Stato di ripasso di una linea (srs, stats, paused): una copia, da modificare e rimettere in prog[vid]."""
+    e = copy.deepcopy(_entry_view(prog, vid))
+    srs = e.get('srs')
+    if not isinstance(srs, dict) or 'next_review' not in srs:
+        e['srs'] = new_srs()
+    if not isinstance(e.get('stats'), dict):
+        e['stats'] = default_stats()
+    return e
+
+def _merge(lines, prog):
+    """Linee + progressi -> {id: linea con srs, stats (e paused)}. Linee, srs, stats e history sono copie
+       (si possono modificare: le cache non cambiano); le mosse no."""
+    out = {}
+    for vid, line in lines.items():
+        if not isinstance(line, dict):
+            out[vid] = line
+            continue
+        e = prog.get(vid)
+        v = dict(line)
+        if isinstance(e, dict):
+            v.pop('paused', None)
+            v.update(e)
+        # (senza e: formato vecchio, migrazione non riuscita: lo stato sta ancora nella linea)
+        for k in ('srs', 'stats'):
+            if isinstance(v.get(k), dict):
+                v[k] = dict(v[k])
+        if isinstance(v.get('stats'), dict) and isinstance(v['stats'].get('history'), list):
+            v['stats']['history'] = list(v['stats']['history'])
+        srs = v.get('srs')
+        if not isinstance(srs, dict) or 'next_review' not in srs:
+            v['srs'] = new_srs()
+        if not isinstance(v.get('stats'), dict):
+            v['stats'] = default_stats()
+        out[vid] = v
+    return out
+
+def _split(data):
+    """L'inverso di _merge: (linee senza stato, {id: stato})."""
+    lines, prog = {}, {}
+    for vid, v in data.items():
+        if not isinstance(v, dict):
+            lines[vid] = v
+            continue
+        lines[vid] = {k: x for k, x in v.items() if k not in PROGRESS_KEYS}
+        e = {k: v[k] for k in ('srs', 'stats') if k in v}
+        if v.get('paused'):
+            e['paused'] = True
+        prog[vid] = e
+    return lines, prog
+
+def _needs_migration(lines):
+    for v in lines.values():
+        if not isinstance(v, dict):
+            continue
+        if 'chapter' not in v or any(k in v for k in PROGRESS_KEYS):
+            return True
+        for m in v.get('moves') or ():
+            if isinstance(m, dict) and ALT_LABEL in (m.get('comment') or ''):
+                return True
+    return False
+
+def _activity(e):
+    """Quanto e' stata usata una scheda: per scegliere fra due copie dello stato della stessa linea."""
+    st = e.get('stats') if isinstance(e.get('stats'), dict) else {}
+    hist = st.get('history') or [{}]
+    last = hist[-1].get('date') if isinstance(hist[-1], dict) else None
+    srs = e.get('srs') if isinstance(e.get('srs'), dict) else {}
+    return (str(last or ''), st.get('reviews') or 0, srs.get('rep') or 0)
+
+def _migrate_lines():
+    """Formato fino alla 1.1.5 -> linee + progress.json, e i rami "Altra opzione: ..." scritti nei commenti
+       -> moves[].alts. Sotto lock, idempotente (una linea gia' migrata non cambia) e, prima di dividere,
+       con una copia intera del file in backups/ che la rotazione non tocca. Ritorna (linee, chiave cache)."""
+    with _data_lock:
+        key = _lines_key()
+        raw = _read_json(DATA_FILE)
+        if not isinstance(raw, dict):
+            return {}, key
+        lines, embedded, changed = {}, {}, False
+        for vid, v in raw.items():
+            if not isinstance(v, dict):
+                lines[vid] = v
+                continue
+            line = {k: x for k, x in v.items() if k not in PROGRESS_KEYS}
+            if len(line) != len(v):
+                e = {k: v[k] for k in ('srs', 'stats') if k in v}
+                if v.get('paused'):
+                    e['paused'] = True
+                embedded[vid] = e
+                changed = True
+            if 'chapter' not in line:
+                line['chapter'] = derive_chapter(line.get('title', ''))
+                changed = True
+            if _alts_from_comments(line):
+                changed = True
+            lines[vid] = line
+        if not changed:
+            return raw, key
+        if embedded:
+            try:
+                _keep_copy(DATA_FILE, 'prima-della-divisione')
+            except OSError as err:   # senza la copia non si divide: l'app legge il formato vecchio
+                print('[openrepertoire] migrazione rimandata, copia non riuscita: %s' % err)
+                return raw, key
+            # progress.json c'e' gia' se il file vecchio e' tornato (copia ripristinata, versione
+            # precedente dell'app): per ogni linea vince lo stato usato piu' di recente, a pari quello
+            # del file vecchio (l'ultimo scritto).
+            prog = _read_json(PROGRESS_FILE)
+            prog = prog if isinstance(prog, dict) else {}
+            for vid, e in embedded.items():
+                old = prog.get(vid)
+                if not isinstance(old, dict) or _activity(e) >= _activity(old):
+                    prog[vid] = e
+            _write_json(prog, PROGRESS_FILE)   # prima i progressi: interrotta qui, si rifa' uguale
+        _write_json(lines, DATA_FILE)
+        return lines, _lines_key()
+
+def _keep_copy(path, tag):
+    """Copia intera e permanente (fuori dalla rotazione) prima di un cambio di formato:
+       backups/repertoire-<tag>-AAAAMMGG-HHMMSS.json."""
+    if not os.path.exists(path):
+        return
+    folder = _backup_dir(path)
+    stem = os.path.splitext(os.path.basename(path))[0]
+    dst = os.path.join(folder, '%s-%s-%s.json' % (stem, tag, datetime.now().strftime('%Y%m%d-%H%M%S')))
+    os.makedirs(folder, exist_ok=True)
+    shutil.copy2(path, dst + '.tmp')
+    os.replace(dst + '.tmp', dst)
+
+# ===== Rami dell'autore: moves[i].alts =====
+# Import senza "ogni ramo e' una linea": le diramazioni del PGN non diventano linee ma restano attaccate
+# alla mossa a cui fanno da alternativa, in moves[i].alts = [[SAN, SAN, ...], ...] dalla posizione PRIMA
+# di moves[i]. Fino alla 1.1.5 finivano come testo nel commento ("Altra opzione: 5... Nf6 6. Nc3"):
+# quel testo torna mosse alla migrazione e all'import dei PGN esportati allora. Nelle varianti nessun
+# testo generato: il commento resta quello del PGN.
+ALT_LABEL = 'Altra opzione:'
+_ALT_ROW = re.compile(r'^\s*Altra opzione:\s*(.+?)\s*$')
+_PGN_RESULTS = ('*', '1-0', '0-1', '1/2-1/2')
+
+def _sans_from_text(text, board):
+    """'5... Nf6 6. Nc3' giocate da board -> ['Nf6', 'Nc3']; None se una mossa non si gioca."""
+    b = board.copy(stack=False)
+    out = []
+    for tok in text.split():
+        tok = re.sub(r'^\d+\.+', '', tok).rstrip('!?')
+        if not tok or tok.startswith('$') or tok in _PGN_RESULTS:
+            continue
+        try:
+            mv = b.parse_san(tok)
+        except ValueError:
+            return None
+        out.append(b.san(mv))
+        b.push(mv)
+    return out or None
+
+def _split_alt_text(comment, board):
+    """Commento -> (testo del PGN, rami). Una riga "Altra opzione:" che non si gioca resta testo."""
+    if not comment or ALT_LABEL not in comment:
+        return comment, []
+    keep, alts = [], []
+    for row in comment.split('\n'):
+        mt = _ALT_ROW.match(row)
+        sans = _sans_from_text(mt.group(1), board) if mt else None
+        if sans:
+            alts.append(sans)
+        else:
+            keep.append(row)
+    if not alts:
+        return comment, []
+    return '\n'.join(keep).rstrip(), alts
+
+def _add_alts(m, alts):
+    have = m.get('alts') or []
+    new = have + [a for a in alts if a and a not in have]
+    if new:
+        m['alts'] = new
+
+def _alts_from_comments(line):
+    """Converte sul posto i rami scritti nei commenti di una linea; True se qualcosa e' cambiato."""
+    moves = line.get('moves') or []
+    if not any(isinstance(m, dict) and ALT_LABEL in (m.get('comment') or '') for m in moves):
+        return False
+    board, changed = _board_for(line), False
+    for m in moves:
+        if not isinstance(m, dict):
+            break
+        if ALT_LABEL in (m.get('comment') or ''):
+            text, alts = _split_alt_text(m['comment'], board)
+            if alts:
+                m['comment'] = text
+                _add_alts(m, alts)
+                changed = True
+        try:
+            mv = chess.Move.from_uci(m.get('uci') or '')
+        except ValueError:
+            break
+        if mv and board.piece_at(mv.from_square) is None:   # dati incoerenti: il resto resta com'e'
+            break
+        board.push(mv)
+    return changed
+
+def _clean_alts(alts, board, max_alts=50, max_plies=300):
+    """Rami arrivati dal client (editor): solo SAN che si giocano da board, senza doppioni."""
+    out = []
+    for a in (alts if isinstance(alts, list) else [])[:max_alts]:
+        b, sans = board.copy(stack=False), []
+        for san in (a if isinstance(a, list) else [])[:max_plies]:
+            try:
+                mv = b.parse_san(san) if isinstance(san, str) else None
+            except ValueError:
+                mv = None
+            if mv is None:
+                break
+            sans.append(b.san(mv))
+            b.push(mv)
+        if sans and sans not in out:
+            out.append(sans)
+    return out
+
+def _alt_text(board, sans):
+    """['Nf6', 'Nc3'] dalla posizione board -> '5... Nf6 6. Nc3' (come lo scrive python-chess)."""
+    b, parts = board.copy(stack=False), []
+    for j, san in enumerate(sans):
+        try:
+            mv = b.parse_san(san)
+        except ValueError:
+            break
+        if b.turn == chess.WHITE:
+            parts.append('%d. %s' % (b.fullmove_number, b.san(mv)))
+        else:
+            parts.append(('%d... %s' % (b.fullmove_number, b.san(mv))) if j == 0 else b.san(mv))
+        b.push(mv)
+    return ' '.join(parts)
+
+def _export_comment(m, board):
+    """Commento di una mossa nel PGN esportato. I rami tornano "Altra opzione: ..." come negli export
+       fino alla 1.1.5: il file resta uguale e al re-import (anche ad albero) tornano rami, non linee."""
+    c = m.get('comment') or ''
+    rows = [ALT_LABEL + ' ' + t for t in (_alt_text(board, a) for a in m.get('alts') or []) if t]
+    if rows:
+        c = (c + "\n\n" if c else "") + "\n".join(rows)
+    return c
 
 # ===== Copie giornaliere a rotazione: backups/repertoire-AAAAMMGG.json =====
 # Il .bak si sovrascrive a ogni salvataggio: dopo un errore basta un ripasso e la copia buona e' persa.
 # Al primo salvataggio di ogni giorno il file com'era (= fine dell'ultimo giorno di studio) va in
-# backups/; restano le ultime BACKUP_KEEP copie per file. games.json no: si riscarica dai siti.
+# backups/; restano le ultime BACKUP_KEEP copie per file. repertoire.json e progress.json si copiano in
+# coppia, prima di scrivere l'uno o l'altro: la copia di un giorno ha le linee e il loro stato di allora.
+# games.json no: si riscarica dai siti.
 BACKUP_KEEP = 14
-BACKUP_FILES = ('repertoire.json', 'personal.json')
+BACKUP_FILES = ('repertoire.json', 'progress.json', 'personal.json')
 
 def _backup_dir(path):
     return os.path.join(os.path.dirname(os.path.abspath(path)), 'backups')
+
+def _backup_pair():
+    _daily_backup(DATA_FILE)
+    _daily_backup(PROGRESS_FILE)
 
 def _daily_backup(path):
     name = os.path.basename(path)
@@ -207,7 +554,7 @@ def _daily_backup(path):
 def list_backups():
     folder = _backup_dir(DATA_FILE)
     try:
-        names = sorted((f for f in os.listdir(folder) if re.match(r'(repertoire|personal)-\d{8}\.json$', f)), reverse=True)
+        names = sorted((f for f in os.listdir(folder) if re.match(r'(repertoire|progress|personal)-\d{8}\.json$', f)), reverse=True)
     except OSError:
         names = []
     return folder, names
@@ -570,23 +917,29 @@ def _set_node_comment(node, text):
         node.comment = text
 
 def _main_line(game):
-    """Solo la linea principale (variazioni[0]): le diramazioni diventano TESTO accodato al commento
-       ("Altra opzione: ..."), come servono i corsi in cui i rami sono idee dell'autore, non linee."""
+    """Solo la linea principale (variations[0]), come servono i corsi in cui i rami sono idee dell'autore,
+       non linee: ogni diramazione resta attaccata alla mossa a cui fa da alternativa, in moves[i].alts
+       (le SAN del suo proseguimento principale). I commenti restano quelli del PGN."""
     moves_data = []
-    node = game
+    node, board = game, game.board()
     while node.variations:
         main_node = node.variations[0]
-        combined_comment = _node_comment(main_node)
-        if len(node.variations) > 1:
-            alt_lines = []
-            for alt_node in node.variations[1:]:
-                exporter = chess.pgn.StringExporter(headers=False, variations=False, comments=False)
-                alt_text = alt_node.accept(exporter).replace('\n', ' ')
-                alt_lines.append(f"Altra opzione: {alt_text}")
-            combined_comment = (combined_comment + "\n\n" if combined_comment else "") + "\n".join(alt_lines)
-        moves_data.append({"uci": main_node.move.uci(), "san": main_node.san(), "comment": combined_comment})
+        comment, alts = _split_alt_text(_node_comment(main_node), board)   # PGN esportati fino alla 1.1.5
+        m = {"uci": main_node.move.uci(), "san": board.san(main_node.move), "comment": comment}
+        _add_alts(m, [_branch_sans(alt, board) for alt in node.variations[1:]] + alts)
+        moves_data.append(m)
+        board.push(main_node.move)
         node = main_node
     return moves_data
+
+def _branch_sans(node, board):
+    """Il proseguimento principale di un ramo, dalla sua prima mossa: [SAN, ...]."""
+    b, sans = board.copy(stack=False), []
+    while node is not None:
+        sans.append(b.san(node.move))
+        b.push(node.move)
+        node = node.variations[0] if node.variations else None
+    return sans
 
 def _tree_lines(game):
     """Import ad albero (repertori propri: ChessBase/SCID/studi con rami): ogni foglia del PGN e' una
@@ -615,33 +968,20 @@ def _tree_lines(game):
                 labels.append("%d%s%s" % (board.fullmove_number, '.' if board.turn else '...', san))
             # il commento prima di un ramo ("( {perche'} 8...Qb6") spiega proprio quel ramo
             comment = "\n".join(c for c in (_node_starting_comment(n), _node_comment(n)) if c)
-            moves.append({"uci": n.move.uci(), "san": san, "comment": comment})
+            comment, alts = _split_alt_text(comment, board)   # export ad albero fino alla 1.1.5
+            m = {"uci": n.move.uci(), "san": san, "comment": comment}
+            _add_alts(m, alts)
+            moves.append(m)
             board.push(n.move)
         lines.append((moves, " ".join(labels) or None))
     return lines
 
 @app.route('/api/due', methods=['GET'])
-@locked
 def get_due():
-    data = load_data()
+    # Sola lettura: linee dalla cache, stato da progress.json. I campi mancanti dei dati vecchi
+    # (capitolo, srs, statistiche) li aggiungono la migrazione e _merge, senza scrivere niente qui.
+    data = _merge(lines_view(), progress_view())
     now = datetime.now()
-
-    # Migrazione lazy: aggiunge campi mancanti ai dati esistenti
-    dirty = False
-    for vdata in data.values():
-        if 'chapter' not in vdata:
-            vdata['chapter'] = derive_chapter(vdata.get('title', ''))
-            dirty = True
-        if 'stats' not in vdata:
-            vdata['stats'] = default_stats()
-            dirty = True
-        srs = vdata.get('srs')
-        if not isinstance(srs, dict) or 'next_review' not in srs:
-            vdata['srs'] = {'rep': 0, 'interval': 0, 'ease': 2.5,
-                            'next_review': datetime.now().isoformat()}
-            dirty = True
-    if dirty:
-        save_data(data)
 
     # Elenco LEGGERO: senza mosse e commenti (il 95% dei byte), che arrivano da /api/variation
     # solo quando una variante si apre. learn/review sono id, non copie: prima la risposta pesava
@@ -714,8 +1054,8 @@ def api_groups():
 def get_variation():
     """Mosse e commenti di UNA variante (caricati quando la apri)."""
     vid = request.args.get('id')
-    v = load_data().get(vid)
-    if not v:
+    v = lines_view().get(vid)
+    if not isinstance(v, dict):
         return jsonify({"error": tr("Variante non trovata.")}), 404
     return jsonify({"id": vid, "moves": v.get('moves') or [], "startFen": v.get('startFen')})
 
@@ -727,15 +1067,17 @@ def review():
     quality = req.get('quality')
     if not isinstance(vid, str) or isinstance(quality, bool) or not isinstance(quality, int) or not (0 <= quality <= 5):
         return jsonify({"success": False, "error": tr("Dati di valutazione non validi.")}), 400
-    data = load_data()
-    if vid not in data:
+    if vid not in lines_view():
         return jsonify({"success": False, "error": tr("Variante non trovata (eliminata?).")}), 404
 
-    apply_review(data[vid], quality)
-    save_data(data)
+    # Solo progress.json: le mosse non cambiano e repertoire.json (il file grosso) resta com'e'
+    prog = load_progress()
+    prog[vid] = e = _entry(prog, vid)
+    apply_review(e, quality)
+    save_progress(prog)
 
     # Il client aggiorna la variante sul posto invece di riscaricare tutto l'elenco
-    return jsonify({"success": True, "srs": data[vid]['srs'], "stats": data[vid]['stats']})
+    return jsonify({"success": True, "srs": e['srs'], "stats": e['stats']})
 
 def apply_review(v, quality):
     """Una valutazione (0-5) su una scheda (variante o finale): cadenza SM-2 + statistiche."""
@@ -767,10 +1109,10 @@ def review_now():
     if not ids and scope is None:
         return jsonify({"success": False, "error": tr("Corso mancante.")}), 400
 
-    data = load_data()
+    prog = load_progress()
     now = datetime.now()
     count = 0
-    for vid, v in data.items():
+    for vid, v in lines_view().items():
         if ids:
             if vid not in ids:
                 continue
@@ -778,19 +1120,20 @@ def review_now():
             continue
         if chapter and (v.get('chapter') or 'Generale') != chapter:
             continue
-        srs = v.get('srs') or {}
-        if mai_studiata(v) or v.get('paused'):
+        e = _entry_view(prog, vid)
+        if mai_studiata(e) or e.get('paused'):
             continue                      # mai imparata (sta gia' in "Impara") o in pausa
         try:
-            if datetime.fromisoformat(srs['next_review']) <= now:
+            if datetime.fromisoformat(e['srs']['next_review']) <= now:
                 continue                  # gia' scaduta
-        except (KeyError, ValueError):
+        except (KeyError, TypeError, ValueError):
             pass
-        srs['next_review'] = now.isoformat()
+        prog[vid] = e = _entry(prog, vid)
+        e['srs']['next_review'] = now.isoformat()
         count += 1
 
     if count:
-        save_data(data)
+        save_progress(prog)
     return jsonify({"success": True, "count": count})
 
 @app.route('/api/pause', methods=['POST'])
@@ -801,19 +1144,19 @@ def pause():
     ids = req.get('ids')
     if not isinstance(ids, list) or not all(isinstance(x, str) for x in ids) or not isinstance(req.get('paused'), bool):
         return jsonify({"success": False, "error": tr("Dati non validi.")}), 400
-    data = load_data()
+    lines, prog = lines_view(), load_progress()
     count = 0
     for vid in ids:
-        v = data.get(vid)
-        if v is None:
+        if vid not in lines:
             continue
+        prog[vid] = e = _entry(prog, vid)
         if req['paused']:
-            v['paused'] = True
+            e['paused'] = True
         else:
-            v.pop('paused', None)
+            e.pop('paused', None)
         count += 1
     if count:
-        save_data(data)
+        save_progress(prog)
     return jsonify({"success": True, "count": count})
 
 @app.route('/api/delete', methods=['POST'])
@@ -1169,7 +1512,7 @@ def search_position():
         return jsonify({"matches": []})
     target = fen.split(' ')[0]   # solo disposizione pezzi
 
-    data = load_data()
+    data = lines_view()
     matches = []
     for vid, v in data.items():
         if not in_scope(v, scope):
@@ -1203,8 +1546,8 @@ def search_position():
 
     return jsonify({"matches": matches})
 
-# ===== B1/B2: indice ad albero delle posizioni (trie) + trasposizioni, con cache su mtime e filtro =====
-_index_cache = {'mtime': None, 'sig': None, 'by_filter': {}}
+# ===== B1/B2: indice ad albero delle posizioni (trie) + trasposizioni, con cache per linee e filtro =====
+_index_cache = [(None, {})]   # [(linee, {filtro: indice})]: sostituita in un colpo, ogni indice resta con le sue linee
 
 def _pos_key(board):
     # Chiave di trasposizione = le prime 4 parti del FEN (pezzi, tratto, arrocchi, en passant legale)
@@ -1212,13 +1555,6 @@ def _pos_key(board):
     return (board.pawns, board.knights, board.bishops, board.rooks, board.queens, board.kings,
             board.occupied_co[chess.WHITE], board.occupied_co[chess.BLACK], board.turn,
             board.clean_castling_rights(), board.ep_square if board.has_legal_en_passant() else None)
-
-def _data_sig(data):
-    # Cio' che conta per l'albero: quali varianti (l'id e' l'hash delle mosse), con che corso,
-    # capitolo (i gruppi filtrano anche per capitolo), colore, titolo. Un ripasso cambia solo
-    # srs/statistiche e l'albero resta valido.
-    return hash(tuple((vid, v.get('course'), v.get('chapter'), v.get('perspective'), v.get('title'), v.get('startFen'))
-                      for vid, v in data.items()))
 
 def _board_for(v):
     try:
@@ -1229,22 +1565,19 @@ def _board_for(v):
 def _build_index(scope=None, perspective=None):
     """children[key][uci] = {uci,san,count,comment,sample_var_id}; reach[key] = {by_var:{vid:ply},
        paths:set, owner_moves:set, fen, turn}; ends[key] = [vid]. Filtrabile per corsi (course_scope) e colore;
-       cache per (mtime, corsi, colore) — un albero separato per ogni combinazione."""
-    try:
-        mtime = os.path.getmtime(DATA_FILE)
-    except OSError:
-        mtime = None
-    if _index_cache['mtime'] != mtime:
-        _index_cache['mtime'] = mtime
-        sig = _data_sig(load_data())
-        if sig != _index_cache['sig']:
-            _index_cache['sig'] = sig
-            _index_cache['by_filter'] = {}
+       cache per (linee, corsi, colore) — un albero separato per ogni combinazione. Le linee sono quelle
+       di lines_view: cambiano solo con repertoire.json, che un ripasso non tocca piu' (sta in progress.json),
+       quindi dopo un ripasso l'albero resta valido senza rileggere niente."""
+    data = lines_view()
+    lines, by_filter = _index_cache[0]
+    if lines is not data:
+        by_filter = {}
+        _index_cache[0] = (data, by_filter)
     fkey = (scope, perspective or '')
-    if fkey in _index_cache['by_filter']:
-        return _index_cache['by_filter'][fkey]
+    cached = by_filter.get(fkey)
+    if cached is not None:
+        return cached
 
-    data = load_data()
     children, reach, ends = {}, {}, {}
     for vid, v in data.items():
         if not in_scope(v, scope):
@@ -1289,7 +1622,7 @@ def _build_index(scope=None, perspective=None):
         ends.setdefault(_pos_key(board), []).append(vid)
 
     result = {'children': children, 'reach': reach, 'ends': ends, 'data': data}
-    _index_cache['by_filter'][fkey] = result
+    by_filter[fkey] = result
     return result
 
 @app.route('/api/tree', methods=['POST'])
@@ -1625,6 +1958,7 @@ def _save_line(req):
         return {"success": False, "error": tr("Posizione di partenza illegale.")}, 400
 
     moves_data = []
+    sent_alts = set()   # mosse di cui il client ha mandato i rami (editor, fork)
     for i, m in enumerate(moves_in):
         uci = (m.get('uci') if isinstance(m, dict) else m) or ''
         try:
@@ -1634,7 +1968,11 @@ def _save_line(req):
         if mv and mv not in board.legal_moves:   # mv falso = mossa nulla "--" dei corsi: ammessa
             return {"success": False, "error": tr("Mossa %d illegale (%s).") % (i + 1, uci)}, 400
         comment = (m.get('comment') if isinstance(m, dict) else '') or ''
-        moves_data.append({"uci": uci, "san": board.san(mv), "comment": comment})
+        md = {"uci": uci, "san": board.san(mv), "comment": comment}
+        if isinstance(m, dict) and m.get('alts'):
+            sent_alts.add(i)
+            _add_alts(md, _clean_alts(m.get('alts'), board))
+        moves_data.append(md)
         board.push(mv)
 
     data = load_data()
@@ -1659,6 +1997,15 @@ def _save_line(req):
                 if m.get('comment') and not moves_data[i]['comment']:
                     moves_data[i]['comment'] = m['comment']
     editing = bool(old_id) and old_id in data
+    if editing:
+        # I rami dell'autore non si perdono se il client non li manda (Costruisci, Partite, una mossa
+        # annullata e rigiocata nell'editor, una pagina aperta prima dell'aggiornamento): restano sulle
+        # mosse ancora uguali a quelle della linea vecchia.
+        for i, m in enumerate(data[old_id].get('moves') or []):
+            if i >= len(moves_data) or m.get('uci') != moves_data[i]['uci']:
+                break
+            if i not in sent_alts and m.get('alts'):
+                moves_data[i]['alts'] = list(m['alts'])
 
     # Re-keying: l'identità (var_id) dipende da startFen+mosse. Collisione con ALTRA variante -> rifiuta.
     if new_id in data and new_id != old_id:
@@ -1688,12 +2035,12 @@ def _save_line(req):
     return {"success": True, "id": new_id, "rekeyed": bool(editing and new_id != old_id and not extended),
             "extended": extended}, 200
 
-# ===== Export PGN (backup / condivisione): ricostruisce il PGN da moves+comment =====
+# ===== Export PGN (backup / condivisione): ricostruisce il PGN da moves+comment(+alts) =====
 def _export_selected(course=None, group=None, chapters=(), ids=()):
     """Le varianti (con mosse) da esportare: corso o gruppo, capitoli, oppure id scelti a mano."""
     sel = course_scope(course, group)
     out = []
-    for vid, v in load_data().items():
+    for vid, v in lines_view().items():
         if ids and vid not in ids:
             continue
         if not in_scope(v, sel):
@@ -1742,8 +2089,9 @@ def _tree_game(vs, start_fen, strip):
             if mv and mv not in board.legal_moves:   # le mosse nulle "--" passano
                 break
             node = node.variation(mv) if node.has_variation(mv) else node.add_variation(mv)
-            if not strip and m.get('comment') and not _node_comment(node):
-                _set_node_comment(node, m['comment'])   # 1o commento non vuoto sulla mossa condivisa
+            comment = '' if strip else _export_comment(m, board)
+            if comment and not _node_comment(node):
+                _set_node_comment(node, comment)   # 1o commento non vuoto sulla mossa condivisa
             board.push(mv)
     return game
 
@@ -1805,9 +2153,10 @@ def export_pgn():
                     if mv and mv not in board.legal_moves:   # le mosse nulle "--" passano (prima la variante spariva dall'export)
                         ok = False; break
                     node = node.add_variation(mv)
+                    comment = '' if strip else _export_comment(m, board)   # i rami partono da prima della mossa
                     board.push(mv)
-                    if not strip and m.get('comment'):
-                        _set_node_comment(node, m['comment'])
+                    if comment:
+                        _set_node_comment(node, comment)
                 except Exception:
                     ok = False; break
             if ok:
@@ -1982,7 +2331,9 @@ def _study_parts(vs):
 
         def cost(have):
             new = [i for i in range(len(ucis)) if ucis[:i + 1] not in have]
-            return new, sum(12 + len(moves[i].get('comment') or '') for i in new)
+            # commento + rami, che nel PGN diventano righe "Altra opzione: ..." del commento (_export_comment)
+            return new, sum(12 + len(moves[i].get('comment') or '')
+                            + sum(24 + 6 * len(a) for a in moves[i].get('alts') or ()) for i in new)
         new, add = cost(nodes)
         if cur and (len(nodes) + len(new) > STUDY_MAX_NODES or size + add > STUDY_MAX_PGN):
             parts.append(cur)
@@ -3598,8 +3949,12 @@ if __name__ == '__main__':
             webbrowser.open('http://127.0.0.1:%d' % port)
             sys.exit(0)
         port = _free_port(port)
-        if not os.environ.get('OPENREP_NO_BROWSER'):
-            threading.Timer(1.0, webbrowser.open, ['http://127.0.0.1:%d' % port]).start()
+    try:
+        lines_view()   # repertoire.json della 1.1.5 o prima: si divide adesso, prima di aprire il browser
+    except Exception as e:
+        print('[openrepertoire] lettura del repertorio: %s' % e)
+    if FROZEN and not os.environ.get('OPENREP_NO_BROWSER'):
+        threading.Timer(1.0, webbrowser.open, ['http://127.0.0.1:%d' % port]).start()
     if load_settings().get('lan') and not debug:   # mai il debugger di Werkzeug sulla rete
         lan_start(port)
     app.run(host='127.0.0.1', port=port, debug=debug, threaded=True)
