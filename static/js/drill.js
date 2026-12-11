@@ -11,9 +11,14 @@ function stopDrill() { drill = null; $('#drill-bar').remove(); }
 
 function startDrill(items, title) {
     if (!items || !items.length) { showToast(tr("Nessuna posizione da allenare qui."), 'error'); return; }
-    _openSeq++; _stepSeq++;   // una variante che si stava aprendo non arriva piu'
     drill = { title: title, items: items.map(function(x) { return Object.assign({}, x); }), i: 0, ok: 0, done: 0, seq: ++_drillSeq };
     drill.orig = drill.items.map(function(x) { return Object.assign({}, x); });
+    drillPrelude(title);
+    drillShow();
+}
+// La vista del training senza variante: niente lista a sinistra, niente pausa/suggerimento
+function drillPrelude(title) {
+    _openSeq++; _stepSeq++;   // una variante che si stava aprendo non arriva piu'
     currentVariation = null; sessionKind = null; phase = 'NONE'; isPreviewing = false;
     showArea('corsi'); lsSet('area', 'corsi'); setNavActive('ripassa');
     $('#train-sidebar').hide();
@@ -23,7 +28,6 @@ function startDrill(items, title) {
     setTimeout(function() { window.dispatchEvent(new Event('resize')); }, 30);
     $('#train-chips').empty(); $('#read-controls, #read-note').hide(); $('#btn-hint, #btn-pause').hide();
     $('#title').text(title).attr('title', title);
-    drillShow();
 }
 
 function drillItem() { return drill && drill.items[drill.i]; }
@@ -59,6 +63,7 @@ function drillReady(it) {
 }
 
 function drillMove(orig, dest) {
+    if (drill.walk) return walkMove(orig, dest);
     let it = drillItem();
     if (!it) return;
     let good = it.moves.find(function(m) { return m.uci.substring(0, 4) === orig + dest; });
@@ -140,4 +145,132 @@ function drillForks(course, perspective) {
         let title = tr("Bivi") + (d.total > items.length ? ' · ' + items.length + ' ' + tr("di") + ' ' + d.total : '');
         startDrill(items, title);
     }).fail(function() { showToast(tr("Errore di comunicazione col server."), 'error'); });
+}
+
+// ===== RIPASSO AD ALBERO =====
+// Il repertorio come lo incontri in partita: si parte dall'inizio, l'avversario sceglie una delle risposte del
+// tuo repertorio (con le frequenze del database Lichess online se c'e' il token, altrimenti in proporzione
+// alle linee che la giocano), tu rispondi; finche' resti nel repertorio. Solo linee imparate e non in pausa.
+// Ogni tua mossa vale per la mappa dei punti deboli; la cadenza delle linee non cambia. Con "salta l'inizio
+// gia' giocato bene oggi" le tue mosse gia' giuste oggi si giocano da sole.
+function startWalk(opts) {
+    if (!opts.perspectives || !opts.perspectives.length) { showToast(tr("Nessuna linea imparata da ripassare qui."), 'error'); return; }
+    drill = { title: opts.title || tr("Ripasso ad albero"), walk: { opts: opts, games: 0 }, items: [], i: 0, ok: 0, done: 0, seq: ++_drillSeq };
+    drillPrelude(drill.title);
+    walkNewGame();
+}
+function walkFromReview() {   // dalla Ripassa: il gruppo attivo, i colori a turno
+    let cols = {};
+    (cachedLists.repertoire || []).forEach(function(v) { if (inFocus(v) && isLearned(v) && !v.paused) cols[v.perspective === 'black' ? 'black' : 'white'] = 1; });
+    startWalk({ group: focusGroup, perspectives: ['white', 'black'].filter(function(c) { return cols[c]; }) });
+}
+function walkFromExplore() { startWalk({ course: exploreCourse, group: exploreCourse ? '' : focusGroup, perspectives: [explorePerspective] }); }
+function walkNewGame() {
+    let w = drill.walk;
+    w.persp = w.opts.perspectives[w.games % w.opts.perspectives.length];
+    w.games++; w.path = []; w.ok = 0; w.miss = 0; w.node = null;
+    let side = w.persp === 'black' ? tr("col Nero") : tr("col Bianco");
+    $('#title').text(drill.title).attr('title', drill.title);
+    $('#th-course').text(w.opts.course ? dn(w.opts.course) : (w.opts.group ? groupName(w.opts.group) : tr("tutto il repertorio")));
+    $('#th-sub').text('· ' + tr("giochi") + ' ' + side);
+    $('#train-head').css('display', 'block');
+    $('#annotation-box').hide();
+    board.set({ orientation: w.persp });
+    game.reset();
+    cgPosition(board, game, null, false);
+    cgMovable(board, game, null);
+    setCtxShapes([]);
+    walkProgress();
+    walkStep();
+}
+function walkProgress() {
+    let w = drill.walk;
+    $('#move-progress').html(tr("Giuste") + ' <b>' + w.ok + '</b> · ' + tr("errori") + ' <b>' + w.miss + '</b>');
+}
+function walkLast() { let p = drill.walk.path; return p.length ? p[p.length - 1] : null; }
+function walkStep() {
+    let w = drill.walk, seq = drill.seq;
+    $.ajax({ url: '/api/walk', type: 'POST', contentType: 'application/json',
+             data: JSON.stringify({ path: w.path, perspective: w.persp, course: w.opts.course || '', group: w.opts.group || '' }) })
+    .done(function(d) {
+        if (!drill || drill.seq !== seq) return;
+        w.node = d; w.firstTry = true;
+        if (!d.moves.length) return walkEnd();
+        if (d.mine) {
+            let known = skipKnown && d.moves.find(function(m) { return knownToday().keys.has(knownKey(game.fen(), m.uci)); });
+            if (known) return walkPlay(known);
+            cgMovable(board, game, w.persp);
+            setStatus(tr("Tocca a te") + ' (' + (w.persp === 'black' ? tr("Nero") : tr("Bianco")) + ')', null);
+        } else {
+            setStatus(tr("Mossa del computer") + '…', 'muted');
+            walkPickOpp(d, function(m) { setTimeout(function() { if (drill && drill.seq === seq) walkPlay(m); }, 350); });
+        }
+    }).fail(function() { setStatus(tr("Errore di comunicazione col server."), 'bad'); });
+}
+// La risposta dell'avversario, a caso con un peso: partite del database online (stesse cadenze ed Elo del
+// pannello Database di Esplora) o, senza token o senza dati, linee del repertorio che la giocano
+function walkPickOpp(d, cb) {
+    let pick = function(weights) {
+        let tot = weights.reduce(function(a, x) { return a + x; }, 0), r = Math.random() * tot;
+        for (let i = 0; i < d.moves.length; i++) { r -= weights[i]; if (r < 0) return cb(d.moves[i]); }
+        cb(d.moves[d.moves.length - 1]);
+    };
+    let byLines = function() { pick(d.moves.map(function(m) { return m.lines; })); };
+    if (d.moves.length === 1) return cb(d.moves[0]);
+    $.get('/api/explorer', { db: 'lichess', fen: d.fen, speeds: $('#db-speeds').val(), ratings: $('#db-ratings').val() }).done(function(x) {
+        if (!x || x.error || !x.moves || !x.moves.length) return byLines();
+        let games = {};
+        x.moves.forEach(function(m) { games[m.uci] = m.games; games[sanKey(m.san)] = m.games; });
+        let w = d.moves.map(function(m) { return games[m.uci] || games[sanKey(m.san)] || 0; });
+        if (!w.some(Boolean)) return byLines();
+        pick(w.map(function(x) { return x || 0.5; }));   // anche una risposta che nel database non c'e' esce, di rado
+    }).fail(byLines);
+}
+function walkPlay(m) {
+    let w = drill.walk;
+    let mv = playUci(game, m.uci);
+    w.path.push(m.uci);
+    cgMovable(board, game, null);
+    cgPosition(board, game, m.uci);
+    playMoveSound(mv);
+    walkStep();
+}
+function walkMove(orig, dest) {
+    let w = drill.walk, d = w.node;
+    if (!d || !d.mine || !d.moves.length) { cgPosition(board, game, walkLast(), false); return; }
+    let good = d.moves.find(function(m) { return m.uci.substring(0, 4) === orig + dest; });
+    let fen = game.fen();
+    let mv = game.move({ from: orig, to: dest, promotion: (good && good.uci[4]) || 'q' });
+    if (!mv) { cgPosition(board, game, walkLast(), false); cgMovable(board, game, w.persp); return; }
+    game.undo();
+    if (!good) {
+        playSound('error');
+        cgPosition(board, game, walkLast());
+        cgMovable(board, game, w.persp);
+        setCtxShapes([moveArrow(d.moves[0].uci)]);
+        setStatus(tr("Sbagliato! La mossa era") + ': ' + d.moves.map(function(m) { return m.san; }).join(' / ') + '. ' + tr("Riprova."), 'bad');
+        if (w.firstTry) { w.miss++; walkResult(d.moves[0], false); }
+        w.firstTry = false;
+        walkProgress();
+        return;
+    }
+    setCtxShapes([]);
+    if (w.firstTry) { w.ok++; walkResult(good, true); rememberKnown(fen, good.uci); }
+    setStatus(tr("Corretto!"), 'good');
+    walkProgress();
+    walkPlay(good);
+}
+function walkResult(m, ok) {
+    $.ajax({ url: '/api/drill/result', type: 'POST', contentType: 'application/json', data: JSON.stringify({ id: m.id, ply: m.ply, ok: ok }) });
+}
+function walkEnd() {
+    let w = drill.walk;
+    cgMovable(board, game, null);
+    setStatus(tr("Fine del repertorio"), 'good');
+    let g = new Chess(), sans = w.path.map(function(u, i) { let m = playUci(g, u); return (i % 2 === 0 ? (i / 2 + 1) + '. ' : '') + (m ? m.san : u); });
+    $('#annotation-box').html(`<div class="summary-title">${tr("Fine del repertorio")}</div>
+        <div class="summary-moves">${escHtml(sans.join(' '))}</div>
+        <div class="review-recent">${w.ok} ${tr("giuste al primo colpo")} · ${w.miss} ${w.miss === 1 ? tr("errore") : tr("errori")}</div>
+        <button class="btn btn-success" id="btn-drill-again">${tr("Un'altra partita")}<span class="kbd">${tr("Spazio")}</span></button>`).show();
+    $('#btn-drill-again').click(function() { walkNewGame(); });
 }

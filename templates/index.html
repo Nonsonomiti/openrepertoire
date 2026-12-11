@@ -120,6 +120,7 @@
                     <div class="session-btns">
                         <button class="lichess-btn session-shuffle" id="btn-shuffle-all" onclick="reviewShuffled(null, null, null, event)" title="Le varianti da ripassare, in ordine casuale" hidden>Ripasso casuale</button>
                         <button class="lichess-btn session-shuffle" id="btn-forks" onclick="drillForks()" title="Solo le posizioni dove l'avversario ha più risposte nel tuo repertorio: giochi la tua mossa" hidden>Bivi</button>
+                        <button class="lichess-btn session-shuffle" id="btn-walk" onclick="walkFromReview()" title="Una partita dentro il tuo repertorio: l'avversario risponde con le mosse più giocate, tu giochi le tue" hidden>Albero</button>
                     </div>
                     <div id="session-list"></div>
                 </div>
@@ -287,6 +288,7 @@
                     </select>
                 </div>
                 <button class="lichess-btn exp-ctrl-btn" onclick="drillForks(exploreCourse, explorePerspective)" title="Solo le posizioni dove l'avversario ha più risposte nel tuo repertorio: giochi la tua mossa">Allena i bivi</button>
+                <button class="lichess-btn exp-ctrl-btn" onclick="walkFromExplore()" title="Una partita dentro il tuo repertorio: l'avversario risponde con le mosse più giocate, tu giochi le tue">Ripasso ad albero</button>
             </div>
             <div id="explore-wrap">
                 <div id="explore-left">
