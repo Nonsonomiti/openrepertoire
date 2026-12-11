@@ -338,7 +338,8 @@ textarea.fen-input { height: 50px; resize: vertical; font-family: var(--font-mon
 /* Sidebar di sessione (Impara / Ripassa): larghezza trascinabile dall'angolo */
 #train-sidebar { display: none; flex: 0 0 auto; width: 210px; min-width: 140px; max-height: calc(100vh - 140px); overflow: auto; resize: horizontal; box-sizing: border-box; padding: 12px 8px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); }
 #session-title { margin: 0 6px 8px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-dim); }
-.session-shuffle { display: block; margin: 0 6px 10px; }
+.session-btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 6px 10px; }
+.session-shuffle { display: block; margin: 0; }
 .session-shuffle[hidden] { display: none; }
 #train-sidebar .group-header, #train-sidebar .course-header { padding: 7px 8px; font-size: var(--fs-sm); }
 #train-sidebar .group-content { margin-left: 10px; padding-left: 4px; }
@@ -480,7 +481,8 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 .stat-row .s-acc.bad { color: var(--accent-orange); }
 
 /* ===== ESPLORA ===== */
-#explore-controls { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+#explore-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 20px; }
+.exp-ctrl-btn { height: 38px; }
 .exp-ctrl { display: flex; flex-direction: column; gap: 6px; min-width: 180px; }
 .exp-ctrl-lab { font-size: var(--fs-xs); font-weight: 500; color: var(--text-dim); }
 .exp-ctrl .import-select { margin-top: 0; }

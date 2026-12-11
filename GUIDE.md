@@ -112,6 +112,8 @@ The line then leaves the "to learn" list and comes back in **Review** when it's 
 
 **Moves from another line.** If in review you play a move your repertoire has from that position but in another line (or in an author's branch), it isn't a mistake: the app tells you and asks you to try again.
 
+**Branch point drill.** In Review, **Branch points** quizzes you only on the positions where the opponent has two or more replies in your repertoire: for each one a reply arrives and you play your move. These are the spots where people really go wrong; moves that are the same in every line are skipped. It uses the learned, unpaused lines of the active group; in Explore, **Drill branch points** does the same with the chosen course and colour. Each round takes up to 20: first the ones you miss most, the rest in random order. It works like the weak spot drill (see [Stats](#7-stats)) and the lines' schedule doesn't change.
+
 **Skipping what you know.** In the theme menu at the top, under Review, you can turn on "Skip the opening you already played correctly today". Lines sharing their first moves then start where they differ.
 
 ## 5. Managing your repertoire

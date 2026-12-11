@@ -117,7 +117,10 @@
             <div id="workspace">
                 <div id="train-sidebar">
                     <div id="session-title">Sessione</div>
-                    <button class="lichess-btn session-shuffle" id="btn-shuffle-all" onclick="reviewShuffled(null, null, null, event)" title="Le varianti da ripassare, in ordine casuale" hidden>Ripasso casuale</button>
+                    <div class="session-btns">
+                        <button class="lichess-btn session-shuffle" id="btn-shuffle-all" onclick="reviewShuffled(null, null, null, event)" title="Le varianti da ripassare, in ordine casuale" hidden>Ripasso casuale</button>
+                        <button class="lichess-btn session-shuffle" id="btn-forks" onclick="drillForks()" title="Solo le posizioni dove l'avversario ha più risposte nel tuo repertorio: giochi la tua mossa" hidden>Bivi</button>
+                    </div>
                     <div id="session-list"></div>
                 </div>
                 <div id="left-col">
@@ -278,6 +281,7 @@
                         <option value="">Tutti i corsi</option>
                     </select>
                 </div>
+                <button class="lichess-btn exp-ctrl-btn" onclick="drillForks(exploreCourse, explorePerspective)" title="Solo le posizioni dove l'avversario ha più risposte nel tuo repertorio: giochi la tua mossa">Allena i bivi</button>
             </div>
             <div id="explore-wrap">
                 <div id="explore-left">
