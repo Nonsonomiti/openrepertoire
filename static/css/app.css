@@ -483,7 +483,7 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 
 /* ===== ESPLORA ===== */
 #explore-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 20px; }
-.exp-ctrl-btn { height: 38px; }
+.exp-ctrl-btn { height: 34px; }
 .exp-ctrl { display: flex; flex-direction: column; gap: 6px; min-width: 180px; }
 .exp-ctrl-lab { font-size: var(--fs-xs); font-weight: 500; color: var(--text-dim); }
 .exp-ctrl .import-select { margin-top: 0; }
@@ -513,6 +513,9 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 .transp-badge { padding: 2px 8px; font-size: 11px; font-weight: 600; white-space: nowrap; color: var(--accent-orange); background: var(--accent-orange-soft); border-radius: var(--radius-pill); }
 .transp-badge.ok { color: var(--accent-green); background: var(--accent-soft); }
 .transp-line { padding: 2px 0; color: var(--text-dim); cursor: pointer; }
+.transp-own { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; font-size: var(--fs-xs); color: var(--text-dim); }
+.transp-own-lab { font-weight: 600; color: var(--text-main); }
+.transp-pick { height: 28px; font-size: var(--fs-xs); }
 .transp-line:hover { color: var(--text-bright); }
 /* Note sulle posizioni */
 .note-box { padding: 12px 14px; }

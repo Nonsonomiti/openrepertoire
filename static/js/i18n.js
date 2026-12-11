@@ -214,7 +214,17 @@ const I18N_EN = /*DICT*/{
 "linea":"line",
 "linea non ancora imparata resta in Impara":"line not learned yet stays in Learn",
 "linee non ancora imparate restano in Impara":"lines not learned yet stay in Learn",
-"viene ripassata almeno una volta prima, lo stesso numero di linee al giorno. Il giorno del torneo resta libero.":"is reviewed at least once before then, the same number of lines each day. The tournament day stays free."
+"viene ripassata almeno una volta prima, lo stesso numero di linee al giorno. Il giorno del torneo resta libero.":"is reviewed at least once before then, the same number of lines each day. The tournament day stays free.",
+"Le linee con le altre mosse vanno in pausa":"Lines with the other moves are paused",
+"Metti in pausa":"Pause them",
+"Non si cancella niente: le riprendi quando vuoi.":"Nothing is deleted: resume them whenever you like.",
+"Risolvi il conflitto":"Resolve the conflict",
+"Tieni":"Keep",
+"con":"with",
+"da questa posizione.":"from this position.",
+"linea in pausa":"line paused",
+"linee in pausa":"lines paused",
+"risolto":"resolved"
 }/*END*/;
 function tr(s) {
     return (I18N_LANG === 'en' && Object.prototype.hasOwnProperty.call(I18N_EN, s)) ? I18N_EN[s] : s;

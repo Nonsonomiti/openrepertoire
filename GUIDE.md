@@ -161,7 +161,7 @@ Explore shows your whole repertoire as a tree. Choose the colour and course at t
 - **Note**: write your own notes on a position and tag them Key position, Needs analysis or Idea. A note belongs to the position, so it also appears if you reach it by another move order. The same note shows up, and can be edited, while you read a line. The **Position notes** list lives in Repertoire: each note has a thumbnail of the position, a filter by tag, "Open in Explore" and a link to Lichess. Your notes never change the course's comments.
 - **Lichess database**: moves really played, from masters or online games, with filters by year, time control and rating. A tick marks moves in your repertoire; a warning sign marks opponent moves you have no reply to. It shows the share of games your repertoire covers, and model games with masters. This needs the [token](#10-lichess-token).
 - **Lichess analysis (cloud)**: engine evaluation and best lines, when Lichess has them for that position. No token needed.
-- **Transpositions & conflicts**: positions reached by more than one move order. "Conflict" means you have two different moves of yours from the same position, so it's worth checking.
+- **Transpositions & conflicts**: positions reached by more than one move order. "Conflict" means you have two different moves of yours from the same position. Below the conflict are your moves with how many lines play each: click the one to keep and the lines playing the others from that position are paused. Nothing is deleted: **Cancel** in the message resumes them straight away, or you resume them one by one from the Repertoire. When only one active move is left the conflict shows as "resolved".
 
 ## 7. Stats
 

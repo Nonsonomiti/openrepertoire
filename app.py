@@ -80,6 +80,8 @@ def current_lang():
 MSG_EN = {
     "PGN mancante o non valido.": "Missing or invalid PGN.",
     "Data non valida.": "Invalid date.",
+    "Posizione non valida.": "Invalid position.",
+    "Questa mossa non è nel tuo repertorio da qui.": "This move isn't in your repertoire from here.",
     "Scegli un giorno da domani in poi.": "Pick a day from tomorrow on.",
     "Linea": "Line",
     "Variante non trovata.": "Line not found.",
@@ -2182,6 +2184,7 @@ def api_transpositions():
         perspective = None
     idx = _build_index(course_scope(request.args.get('course'), request.args.get('group')), perspective)
     data = idx['data']
+    prog = progress_view()
     items = []
     for key, r in idx['reach'].items():
         if len(r['paths']) < 2:
@@ -2191,11 +2194,72 @@ def api_transpositions():
                        'course': data.get(vid, {}).get('course', '')}
                       for vid, ply in list(by_var.items())[:12]]
         sans = [c['san'] for c in idx['children'].get(key, {}).values()]
-        items.append({'turn': r['turn'],
-                      'reached_by': reached_by, 'reached_count': len(by_var),
-                      'conflict': len(r['owner_moves']) >= 2, 'continuations': sans})
+        item = {'turn': r['turn'], 'reached_by': reached_by, 'reached_count': len(by_var),
+                'conflict': len(r['owner_moves']) >= 2, 'continuations': sans}
+        if perspective and len(r['owner_moves']) >= 2:
+            # Risolvi i conflitti: le tue mosse da qui, con quante linee le giocano (attive e in pausa).
+            # Conflitto = due mosse ancora attive; quando le altre sono in pausa il conflitto e' risolto.
+            own = _own_moves_at(r, data, prog, idx['children'].get(key, {}))
+            item.update(own=own, fen=_fen_at(data, next(iter(by_var)), by_var[next(iter(by_var))]),
+                        conflict=sum(1 for o in own if o['lines']) >= 2,
+                        resolved=sum(1 for o in own if o['lines']) < 2)
+        items.append(item)
     items.sort(key=lambda x: (-int(x['conflict']), -x['reached_count']))
     return jsonify({'transpositions': items[:80], 'total': len(items)})
+
+def _own_moves_at(r, data, prog, kids):
+    """[{uci, san, lines, paused}]: le mosse del lato dell'utente da una posizione (r = reach) e quante linee
+       le giocano, attive e in pausa."""
+    own = {}
+    for vid, ply in r['by_var'].items():
+        moves = (data.get(vid) or {}).get('moves') or []
+        uci = moves[ply].get('uci') if ply < len(moves) else None
+        if uci not in r['owner_moves']:
+            continue
+        o = own.setdefault(uci, {'uci': uci, 'san': (kids.get(uci) or {}).get('san') or uci, 'lines': 0, 'paused': 0})
+        o['paused' if (prog.get(vid) or {}).get('paused') else 'lines'] += 1
+    return sorted(own.values(), key=lambda o: (-o['lines'], -o['paused'], o['san']))
+
+def _fen_at(data, vid, ply):
+    board = _board_for(data.get(vid) or {})
+    for m in ((data.get(vid) or {}).get('moves') or [])[:ply]:
+        try:
+            board.push_uci(m.get('uci'))
+        except (ValueError, TypeError):
+            break
+    return board.fen()
+
+@app.route('/api/resolve_conflict', methods=['POST'])
+@locked
+def resolve_conflict():
+    """Risolvi un conflitto: {fen, keep (uci), perspective, course?, group?}. Tutte le linee (del filtro) che da
+       quella posizione giocano un'altra tua mossa vanno in pausa: niente si cancella, si riprendono quando vuoi.
+       Risponde con gli id messi in pausa (per Annulla, /api/pause)."""
+    req = request.get_json(silent=True) or {}
+    persp, keep = req.get('perspective'), req.get('keep')
+    try:
+        board = chess.Board(req.get('fen'))
+    except (ValueError, TypeError):
+        return jsonify({'success': False, 'error': tr("Posizione non valida.")}), 400
+    if persp not in ('white', 'black') or not isinstance(keep, str):
+        return jsonify({'success': False, 'error': tr("Dati non validi.")}), 400
+    idx = _build_index(course_scope(req.get('course'), req.get('group')), persp)
+    r = idx['reach'].get(_pos_key(board))
+    if not r or keep not in r['owner_moves']:
+        return jsonify({'success': False, 'error': tr("Questa mossa non è nel tuo repertorio da qui.")}), 400
+    prog = load_progress()
+    ids = []
+    for vid, ply in r['by_var'].items():
+        moves = (idx['data'].get(vid) or {}).get('moves') or []
+        uci = moves[ply].get('uci') if ply < len(moves) else None
+        if uci is None or uci == keep or uci not in r['owner_moves'] or _entry_view(prog, vid).get('paused'):
+            continue
+        prog[vid] = e = _entry(prog, vid)
+        e['paused'] = True
+        ids.append(vid)
+    if ids:
+        save_progress(prog)
+    return jsonify({'success': True, 'ids': ids})
 
 # ===== Note dell'utente sulle posizioni (personal.json, chiave = posizione: valgono anche per trasposizione) =====
 NOTE_TAGS = ('chiave', 'analisi', 'idea')   # posizione chiave / manca analisi / idea interessante

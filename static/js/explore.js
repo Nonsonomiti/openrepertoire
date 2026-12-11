@@ -273,23 +273,61 @@ function noteOpen(i) {
     navTo('esplora');
 }
 
+let _transp = [];
 function loadTranspositions() {
     if ($('#transp-list').data('loaded')) return;
     $('#transp-list').html(('<div class="empty-msg">' + tr("Analisi in corso") + '…</div>'));
     $.get('/api/transpositions', { course: exploreCourse || '', group: focusGroup, perspective: explorePerspective }, function(d) {
         $('#transp-list').data('loaded', true);
+        _transp = d.transpositions;
         if (!d.transpositions.length) { $('#transp-list').html(('<div class="empty-msg">' + tr("Nessuna trasposizione rilevata.") + '</div>')); return; }
         $('#transp-list').html(
             `<div class="empty-msg">${d.total} ${tr("posizioni raggiunte da più ordini di mosse. In arancio: ≥2 tue mosse diverse dalla stessa posizione (possibile incoerenza).")}</div>` +
-            d.transpositions.map(t => `
+            d.transpositions.map((t, i) => `
                 <div class="transp-item">
                     <div class="t-head">
                         <span><b>${t.reached_count}</b> ${tr("varianti")} · ${escHtml(t.continuations.slice(0,4).join(', '))}</span>
-                        <span class="transp-badge ${t.conflict ? '' : 'ok'}">${t.conflict ? tr("conflitto") : 'ok'}</span>
+                        <span class="transp-badge ${t.conflict ? '' : 'ok'}">${t.conflict ? tr("conflitto") : (t.resolved ? tr("risolto") : 'ok')}</span>
                     </div>
+                    ${t.own ? transpOwnHtml(t, i) : ''}
                     ${t.reached_by.map(b => `<div class="transp-line" onclick="openExploreLine('${b.id}', ${b.ply})">↳ ${escHtml(b.title)}</div>`).join('')}
                 </div>`).join('')
         );
+    });
+}
+
+// Risolvi i conflitti: dalla stessa posizione giochi due mosse diverse. Scegli quella da tenere: le linee che
+// giocano le altre vanno in pausa (niente si cancella; Annulla le riprende, o la pausa sulla loro riga).
+function transpOwnHtml(t, i) {
+    let lab = function(o) {
+        return escHtml(o.san) + ' · ' + o.lines + ' ' + (o.lines === 1 ? tr("linea") : tr("linee")) + (o.paused ? ' · ' + o.paused + ' ' + tr("in pausa") : '');
+    };
+    if (!t.conflict) return '<div class="transp-own">' + t.own.map(function(o) { return '<span>' + lab(o) + '</span>'; }).join('') + '</div>';
+    return '<div class="transp-own"><span class="transp-own-lab">' + tr("Tieni") + ':</span>' + t.own.map(function(o, j) {
+        return o.lines ? `<button class="lichess-btn transp-pick" onclick="resolveConflict(${i}, ${j})" title="${tr("Le linee con le altre mosse vanno in pausa")}">${lab(o)}</button>` : '<span>' + lab(o) + '</span>';
+    }).join('') + '</div>';
+}
+function resolveConflict(i, j) {
+    let t = _transp[i], keep = t && t.own[j];
+    if (!keep) return;
+    let n = t.own.reduce(function(a, o, k) { return a + (k === j ? 0 : o.lines); }, 0);
+    let others = t.own.filter(function(o, k) { return k !== j && o.lines; }).map(function(o) { return o.san; }).join(', ');
+    uiConfirm(tr("Tieni") + ' ' + keep.san + '. ' + tr("In pausa") + ': ' + n + ' ' + (n === 1 ? tr("linea") : tr("linee")) + ' ' + tr("con") + ' ' + others + ' ' + tr("da questa posizione.") + ' ' + tr("Non si cancella niente: le riprendi quando vuoi."),
+              { title: tr("Risolvi il conflitto"), okText: tr("Metti in pausa") }).then(function(ok) {
+        if (!ok) return;
+        $.ajax({
+            url: '/api/resolve_conflict', type: 'POST', contentType: 'application/json',
+            data: JSON.stringify({ fen: t.fen, keep: keep.uci, perspective: explorePerspective, course: exploreCourse || '', group: focusGroup }),
+            success: function(r) {
+                let ids = r.ids || [];
+                let reload = function() { $('#transp-list').data('loaded', false); loadTranspositions(); loadDueVariations(); };
+                showToast(ids.length + ' ' + (ids.length === 1 ? tr("linea in pausa") : tr("linee in pausa")) + '.', 'success', ids.length ? { label: tr("Annulla"), fn: function() {
+                    $.ajax({ url: '/api/pause', type: 'POST', contentType: 'application/json', data: JSON.stringify({ ids: ids, paused: false }), success: reload });
+                } } : null);
+                reload();
+            },
+            error: function(x) { showToast((x.responseJSON && x.responseJSON.error) || tr("Errore di comunicazione col server."), 'error'); }
+        });
     });
 }
 
