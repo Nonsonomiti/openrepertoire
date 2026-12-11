@@ -1425,7 +1425,7 @@ function renderStats(s) {
 
     let today = new Date(studyDay().s); today.setHours(0, 0, 0, 0);   // dopo mezzanotte e' ancora "ieri" fino alle 4
     let days = [], max = 1;
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 30; i++) {
         let d = new Date(today.getTime() + i * 86400000);
         let key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
         let cnt = (i === 0 ? s.due_today : 0) + (s.upcoming[key] || 0);
@@ -1434,7 +1434,8 @@ function renderStats(s) {
     }
     let barsHtml = days.map(o => {
         let h = o.cnt ? Math.round(6 + 96 * o.cnt / max) : 2;
-        let lab = o.i === 0 ? tr("Oggi") : (o.d.getDate() + '/' + (o.d.getMonth() + 1));
+        // 30 colonne: etichetta solo su oggi e sui lunedi'
+        let lab = o.i === 0 ? tr("Oggi") : (o.d.getDay() === 1 ? o.d.getDate() + '/' + (o.d.getMonth() + 1) : '');
         let tip = `${o.d.toLocaleDateString(I18N_LOCALE, {weekday:'long', day:'numeric', month:'long'})}: ${o.cnt} ${o.cnt === 1 ? tr("ripasso") : tr("ripassi")}`;
         return `<div class="bar-col" role="img" tabindex="0" aria-label="${tip}" title="${tip}"><div class="bar-val">${o.cnt || ''}</div><div class="bar" style="height:${h}px"></div><div class="bar-lab">${lab}</div></div>`;
     }).join('');
@@ -1481,14 +1482,55 @@ function renderStats(s) {
             <div class="stat-list">${courseRows}</div>
             <h3 class="stats-h">${tr("Accuratezza per colore")}</h3>
             <div class="stat-list">${colorRows}</div>
-            <h3 class="stats-h">${tr("Ripassi in arrivo (14 giorni)")}</h3>
-            <div class="bar-chart" role="group" aria-label="${tr("Ripassi in arrivo, prossimi 14 giorni")}">${barsHtml}</div>
+            <h3 class="stats-h">${tr("Calendario di studio")}</h3>
+            ${studyCalendarHtml(s)}
+            <h3 class="stats-h">${tr("Ripassi in arrivo (30 giorni)")}</h3>
+            <div class="bar-chart dense" role="group" aria-label="${tr("Ripassi in arrivo, prossimi 30 giorni")}">${barsHtml}</div>
+            ${upcomingNote(days)}
             <h3 class="stats-h">${tr("Varianti più difficili")} · ${tr("ultimi 10 ripassi")}</h3>
             <div class="hard-list">${hardestHtml}</div>
             <h3 class="stats-h stats-h-act"><span>${tr("Posizioni dove sbagli di più")}</span><button class="btn" id="btn-weak-drill" onclick="drillWeak()" hidden>${tr("Allenati su queste")}</button></h3>
             <p class="panel-hint mt-0">${tr("Errori sommati per posizione: una mossa sbagliata in più linee pesa di più. Contano i ripassi e gli allenamenti su posizioni.")}</p>
             <div class="weak-list" id="weak-list"></div>
         `);
+}
+
+// Calendario di studio: una casella per giorno (settimane in colonna, dal lunedi'), un solo colore con
+// l'intensita' che sale coi ripassi fatti. I giorni dopo oggi restano vuoti.
+function studyCalendarHtml(s) {
+    let act = s.activity || {}, weeks = s.activity_weeks || 26;
+    let end = new Date((s.study_day || isoDay(new Date())) + 'T00:00:00');
+    let start = new Date(end); start.setDate(start.getDate() - ((end.getDay() + 6) % 7) - (weeks - 1) * 7);   // lunedi'
+    let max = 0, total = 0, studied = 0;
+    Object.keys(act).forEach(function(k) { max = Math.max(max, act[k]); total += act[k]; studied++; });
+    let cols = [], months = [];
+    for (let w = 0; w < weeks; w++) {
+        let cells = '';
+        for (let d = 0; d < 7; d++) {
+            let day = new Date(start); day.setDate(start.getDate() + w * 7 + d);
+            if (day > end) { cells += '<i class="cal-cell cal-future"></i>'; continue; }
+            if (day.getDate() === 1) months.push([w, day.toLocaleDateString(I18N_LOCALE, { month: 'short' })]);
+            let n = act[isoDay(day)] || 0, lv = n ? Math.min(4, Math.ceil(4 * n / max)) : 0;
+            let tip = day.toLocaleDateString(I18N_LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }) + ': ' + (n ? n + ' ' + (n === 1 ? tr("ripasso") : tr("ripassi")) : tr("nessun ripasso"));
+            cells += `<i class="cal-cell cal-l${lv}" title="${tip}"></i>`;
+        }
+        cols.push('<div class="cal-week">' + cells + '</div>');
+    }
+    let monthRow = months.map(function(m) { return `<span style="grid-column:${m[0] + 1}">${escHtml(m[1])}</span>`; }).join('');
+    let legend = [0, 1, 2, 3, 4].map(function(l) { return '<i class="cal-cell cal-l' + l + '"></i>'; }).join('');
+    return `<div class="cal-wrap" role="img" aria-label="${tr("Calendario di studio")}: ${studied} ${tr("giorni di studio")}">
+            <div class="cal-months" style="grid-template-columns:repeat(${weeks}, 13px)">${monthRow}</div>
+            <div class="cal-grid">${cols.join('')}</div></div>
+        <div class="cal-foot"><span>${studied} ${studied === 1 ? tr("giorno di studio") : tr("giorni di studio")} · ${total} ${total === 1 ? tr("ripasso") : tr("ripassi")} ${tr("in")} ${weeks} ${tr("settimane")}</span>
+            <span class="cal-legend">${tr("meno")} ${legend} ${tr("più")}</span></div>`;
+}
+// Sotto il grafico dei ripassi in arrivo: il giorno piu' carico, per vedere la valanga prima che arrivi
+function upcomingNote(days) {
+    let top = days.reduce(function(a, o) { return o.cnt > a.cnt ? o : a; }, { cnt: 0 });
+    let total = days.reduce(function(a, o) { return a + o.cnt; }, 0);
+    if (!total) return '';
+    let when = top.i === 0 ? tr("oggi") : top.d.toLocaleDateString(I18N_LOCALE, { weekday: 'long', day: 'numeric', month: 'long' });
+    return `<p class="panel-hint mt-0">${total} ${tr("ripassi nei prossimi 30 giorni, in media")} ${(Math.round(10 * total / 30) / 10).toLocaleString(I18N_LOCALE)} ${tr("al giorno")}. ${tr("Il giorno più carico")}: ${when} (${top.cnt}).</p>`;
 }
 
 // --- CERCA POSIZIONE ---

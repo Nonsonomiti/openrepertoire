@@ -1722,6 +1722,8 @@ def trash_delete():
     save_data({'items': keep}, _trash_file())
     return jsonify({'success': True, 'removed': len(items) - len(keep)})
 
+ACTIVITY_WEEKS = 26   # calendario di studio nelle Statistiche: circa sei mesi
+
 @app.route('/api/stats', methods=['GET'])
 def stats():
     everything = load_data()
@@ -1827,6 +1829,19 @@ def stats():
     by_course_list = sorted(by_course.values(), key=lambda x: x['total'], reverse=True)
     by_color_list = [by_color[k] for k in ('white', 'black') if k in by_color]
 
+    # Calendario di studio: ripassi per giornata di studio (fino alle 4 conta il giorno prima) nelle ultime
+    # ACTIVITY_WEEKS settimane, di tutto (corsi e finali) come la serie. Dalle cronologie delle schede, che
+    # tengono gli ultimi 20 ripassi: le settimane piu' vecchie possono contarne meno di quelli fatti.
+    activity, since = {}, sday - timedelta(days=7 * ACTIVITY_WEEKS)
+    for e in list(everything.values()) + list(load_personal()['endgames'].values()):
+        for h in (e.get('stats') or {}).get('history', []):
+            try:
+                d = study_day(datetime.fromisoformat(h['date']))
+            except Exception:
+                continue
+            if since < d <= sday:
+                activity[d.isoformat()] = activity.get(d.isoformat(), 0) + 1
+
     # la serie e' tua, non del gruppo: contano anche finali e corsi fuori dal gruppo
     others = [v for v in everything.values() if not in_scope(v, scope)]
     for e in list(load_personal()['endgames'].values()) + others:
@@ -1848,7 +1863,8 @@ def stats():
         'upcoming': upcoming, 'hardest': hardest[:10],
         'by_course': by_course_list, 'by_color': by_color_list,
         'retention': {'overall': retention_overall, 'series': retention_series},
-        'streak': streak, 'studied_today': today in study_days
+        'streak': streak, 'studied_today': today in study_days,
+        'activity': activity, 'activity_weeks': ACTIVITY_WEEKS, 'study_day': sday.isoformat()
     })
 
 @app.route('/api/set_chapter', methods=['POST'])
