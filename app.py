@@ -727,8 +727,8 @@ def default_stats():
     return {'reviews': 0, 'correct': 0, 'lapses': 0, 'last_quality': None, 'history': []}
 
 def mai_studiata(v):
-    """Vera solo se la variante non e' MAI stata ripassata. Basta srs.rep == 0 per dirlo: un lapse
-       lo riazzera (SM-2), ma una variante gia' studiata non torna 'da imparare'. rep > 0 senza
+    """Vera solo se la variante non e' MAI stata ripassata. srs.rep == 0 da solo non basta: fino alla
+       1.1.5 un lapse lo riazzerava (SM-2), ma una variante gia' studiata non torna 'da imparare'. rep > 0 senza
        ripassi registrati = dati di prima delle statistiche: e' studiata (come la vede il client)."""
     return not ((v.get('stats') or {}).get('reviews') or (v.get('srs') or {}).get('rep'))
 
@@ -739,29 +739,110 @@ def mai_studiata(v):
 #  - MAX_INTERVAL: tetto a ~6 mesi. Senza tetto SM-2 arriva a 1 anno dopo 6 ripassi e continua a
 #    crescere (2-3 anni): una linea del repertorio va rivista almeno un paio di volte l'anno,
 #    anche se la ricordi bene.
-#  - RELEARN_STEP: dopo un errore grave la variante NON va rimessa in scadenza "adesso", o resta
-#    incollata nella lista di oggi anche dopo averla ripassata (sembra un bug). Torna fra poco,
-#    come il passo di riapprendimento di Anki.
-# Linea sempre corretta: 6h -> 1g -> 3g -> 7g -> 18g -> 49g -> 141g -> 180g (tetto).
+#  - Errore grave (qualita' < 3): l'intervallo si accorcia (x LAPSE_FACTOR, minimo 1 giorno) invece
+#    di ripartire da zero. Una linea a 180 giorni sbagliata una volta torna fra 54, non fra 6 ore,
+#    1, 3 e 7 giorni (quattro ripassi in piu'); il ripasso degli errori a fine linea fa gia' da
+#    riapprendimento immediato. Se l'intervallo accorciato e' sotto l'ultimo passo breve, la linea
+#    riprende dai passi brevi da li' (es. 7 g -> 2 g -> 3 g -> 7 g).
+#  - Facilita' (ease): scende poco (-0.2 errore grave, -0.15 a fatica) e RISALE: +0.1 con Facile e,
+#    sotto 2.5, +0.05 con Ricordata. Con SM-2 puro due errori la portavano al minimo 1.3 e ci restava
+#    per sempre (intervalli x1.3 a vita); qui recupera dopo qualche ripasso giusto.
+# Linea sempre corretta: 6h -> 1g -> 3g -> 7g -> 18g -> 45g -> 112g -> 180g (tetto).
 LEARN_STEPS = [0.25, 1, 3, 7]
-RELEARN_STEP = 10 / 1440.0        # 10 minuti
 MAX_INTERVAL = 180
+LAPSE_FACTOR = 0.3
+EASE_START, EASE_MIN = 2.5, 1.3
 
 def update_srs(srs, quality):
-    rep, interval, ease = srs.get('rep', 0), srs.get('interval', 0), srs.get('ease', 2.5)
+    rep, interval, ease = srs.get('rep', 0), srs.get('interval', 0), srs.get('ease', EASE_START)
+    try:
+        interval, ease = float(interval or 0), float(ease or EASE_START)
+    except (TypeError, ValueError):
+        interval, ease = 0.0, EASE_START
+    rep = rep if isinstance(rep, int) and not isinstance(rep, bool) and rep > 0 else 0
 
     if quality < 3:
-        rep = 0                      # lapse: azzera la sequenza (SM-2), si riparte dai passi brevi
-        interval = RELEARN_STEP      # ma fra 10 minuti, non adesso: esce dalla lista di oggi
+        interval = max(1, int(round(interval * LAPSE_FACTOR)))
+        if interval < LEARN_STEPS[-1]:
+            # riprende dai passi brevi: il prossimo e' il primo piu' lungo di quello attuale
+            rep = next(i for i, d in enumerate(LEARN_STEPS) if d > interval)
+        else:
+            rep = max(rep, len(LEARN_STEPS))   # resta "consolidata": il prossimo e' intervallo x facilita'
+        ease -= 0.2
     else:
         interval = LEARN_STEPS[rep] if rep < len(LEARN_STEPS) else int(round(interval * ease))
         interval = min(interval, MAX_INTERVAL)
         rep += 1
+        if quality == 3:
+            ease -= 0.15
+        elif quality == 4:
+            if ease < EASE_START:
+                ease = min(EASE_START, ease + 0.05)   # recupero lento verso il valore di partenza
+        else:
+            ease += 0.1
 
-    ease = max(1.3, ease + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02)))
+    ease = round(max(EASE_MIN, ease), 4)
     next_review = (datetime.now() + timedelta(days=interval)).isoformat()
-    
     return {'rep': rep, 'interval': interval, 'ease': ease, 'next_review': next_review}
+
+def quality_from_errors(errors, moves):
+    """Valutazione automatica di un ripasso dagli errori, in proporzione alle TUE mosse interrogate:
+       un errore su 25 mosse non vale come uno su 5.
+         0 errori                      -> 5 Facile
+         1 errore, fino al 10%         -> 4 Ricordata   (1 su 10 o piu')
+         1 errore, altrimenti          -> 3 A fatica    (un errore solo non e' mai "dimenticata")
+         2+ errori, fino al 25%        -> 3 A fatica    (es. 2 su 8, 3 su 12)
+         2+ errori, oltre il 25%       -> 1 Dimenticata"""
+    errors = max(0, int(errors))
+    moves = max(1, int(moves), errors)
+    if errors == 0:
+        return 5
+    rate = errors / moves
+    if errors == 1:
+        return 4 if rate <= 0.1 else 3
+    return 3 if rate <= 0.25 else 1
+
+# Scadenze a giornata (come Anki): "da ripassare oggi" = tutto cio' che scade entro la fine della
+# giornata di studio, che finisce alle 4 del mattino (chi studia dopo mezzanotte e' ancora in "oggi").
+# Prima contava l'ora esatta: la mattina mancavano le linee che scadono alle 20, che arrivavano a
+# gocce durante il giorno. I passi sotto il giorno (le 6 ore dopo la prima volta) restano all'ora
+# esatta: una linea appena imparata non torna subito nella lista di oggi.
+DAY_START_HOUR = 4
+
+def day_end(now=None):
+    """Fine della giornata di studio in corso (le prossime 4 del mattino)."""
+    now = now or datetime.now()
+    end = now.replace(hour=DAY_START_HOUR, minute=0, second=0, microsecond=0)
+    return end if end > now else end + timedelta(days=1)
+
+def study_day(dt):
+    """Giornata di studio di un istante: fra mezzanotte e le 4 conta ancora il giorno prima."""
+    return (dt - timedelta(hours=DAY_START_HOUR)).date()
+
+def _srs_due(srs):
+    try:
+        nr = datetime.fromisoformat(srs['next_review'])
+    except (KeyError, TypeError, ValueError):
+        return None, 0
+    iv = srs.get('interval')
+    return nr, (iv if isinstance(iv, (int, float)) and not isinstance(iv, bool) else 0)
+
+def is_due(srs, now=None, end=None):
+    """Da ripassare oggi: scaduta adesso, oppure a giorni e in scadenza entro la fine della giornata."""
+    now = now or datetime.now()
+    nr, iv = _srs_due(srs)
+    if nr is None:
+        return False
+    return nr <= now or (iv >= 1 and nr < (end or day_end(now)))
+
+def overdue(srs, now=None):
+    """Quanto e' in ritardo una linea, in proporzione al suo intervallo: 3 giorni di ritardo pesano
+       di piu' su una linea a 2 giorni che su una a 100. Valori alti = da ripassare prima."""
+    now = now or datetime.now()
+    nr, iv = _srs_due(srs)
+    if nr is None:
+        return 0.0
+    return (now - nr).total_seconds() / 86400 / max(iv, 1)
 
 @app.route('/')
 def index():
@@ -982,6 +1063,7 @@ def get_due():
     # (capitolo, srs, statistiche) li aggiungono la migrazione e _merge, senza scrivere niente qui.
     data = _merge(lines_view(), progress_view())
     now = datetime.now()
+    end = day_end(now)
 
     # Elenco LEGGERO: senza mosse e commenti (il 95% dei byte), che arrivano da /api/variation
     # solo quando una variante si apre. learn/review sono id, non copie: prima la risposta pesava
@@ -999,9 +1081,12 @@ def get_due():
         # variante resta imparata. Deve tornare in Ripassa (scade subito), non in Impara.
         if mai_studiata(vdata):
             learn.append(vid)
-        elif not vdata.get('paused') and datetime.fromisoformat(vdata['srs']['next_review']) <= now:
+        elif not vdata.get('paused') and is_due(vdata['srs'], now, end):
             review.append(vid)
 
+    # Le piu' in ritardo (rispetto al loro intervallo) per prime: se non finisci la lista, restano
+    # indietro quelle che possono aspettare. (Il client riordina allo stesso modo, per blocchi.)
+    review.sort(key=lambda vid: -overdue(data[vid]['srs'], now))
     return jsonify({"learn": learn, "review": review, "repertoire": repertoire, "groups": load_groups()})
 
 @app.route('/api/groups', methods=['POST'])
@@ -1064,8 +1149,8 @@ def get_variation():
 def review():
     req = request.get_json(silent=True) or {}
     vid = req.get('id')
-    quality = req.get('quality')
-    if not isinstance(vid, str) or isinstance(quality, bool) or not isinstance(quality, int) or not (0 <= quality <= 5):
+    quality = _review_quality(req)
+    if not isinstance(vid, str) or quality is None:
         return jsonify({"success": False, "error": tr("Dati di valutazione non validi.")}), 400
     if vid not in lines_view():
         return jsonify({"success": False, "error": tr("Variante non trovata (eliminata?).")}), 404
@@ -1077,7 +1162,21 @@ def review():
     save_progress(prog)
 
     # Il client aggiorna la variante sul posto invece di riscaricare tutto l'elenco
-    return jsonify({"success": True, "srs": e['srs'], "stats": e['stats']})
+    return jsonify({"success": True, "quality": quality, "srs": e['srs'], "stats": e['stats']})
+
+def _int_field(x):
+    return x if isinstance(x, int) and not isinstance(x, bool) else None
+
+def _review_quality(req):
+    """Valutazione di un ripasso: {quality: 0-5} oppure {errors, moves} (errori e mosse tue
+       interrogate: la qualita' la calcola quality_from_errors). None se i dati non vanno."""
+    q = _int_field(req.get('quality'))
+    if q is not None:
+        return q if 0 <= q <= 5 else None
+    errors, moves = _int_field(req.get('errors')), _int_field(req.get('moves'))
+    if errors is None or moves is None or errors < 0 or moves < 0:
+        return None
+    return quality_from_errors(errors, moves)
 
 def apply_review(v, quality):
     """Una valutazione (0-5) su una scheda (variante o finale): cadenza SM-2 + statistiche."""
@@ -1123,11 +1222,8 @@ def review_now():
         e = _entry_view(prog, vid)
         if mai_studiata(e) or e.get('paused'):
             continue                      # mai imparata (sta gia' in "Impara") o in pausa
-        try:
-            if datetime.fromisoformat(e['srs']['next_review']) <= now:
-                continue                  # gia' scaduta
-        except (KeyError, TypeError, ValueError):
-            pass
+        if is_due(e.get('srs') or {}, now):
+            continue                      # gia' da ripassare oggi
         prog[vid] = e = _entry(prog, vid)
         e['srs']['next_review'] = now.isoformat()
         count += 1
@@ -1274,6 +1370,7 @@ def stats():
     data = {k: v for k, v in everything.items() if in_scope(v, scope)}
     now = datetime.now()
     today = now.date()
+    end, sday = day_end(now), study_day(now)
 
     total = len(data)
     learn = 0
@@ -1307,12 +1404,13 @@ def stats():
             nr = datetime.fromisoformat(srs['next_review'])
         except Exception:
             continue
-        if nr <= now:
+        if is_due(srs, now, end):
             due_today += 1
         else:
-            delta = (nr.date() - today).days
+            d = study_day(nr)          # le 2 di notte contano nel giorno prima, come le scadenze
+            delta = (d - sday).days
             if 0 <= delta <= 30:
-                key = nr.date().isoformat()
+                key = d.isoformat()
                 upcoming[key] = upcoming.get(key, 0) + 1
 
     hardest.sort(key=lambda x: x['lapses'], reverse=True)
@@ -1341,12 +1439,8 @@ def stats():
 
         if mai_studiata(v):
             bc['learn'] += 1
-        elif not v.get('paused'):
-            try:
-                if datetime.fromisoformat(srs['next_review']) <= now:
-                    bc['due'] += 1
-            except Exception:
-                pass
+        elif not v.get('paused') and is_due(srs, now, end):
+            bc['due'] += 1
 
         for h in st.get('history', []):
             try:
@@ -3723,8 +3817,8 @@ def endgames_delete():
 @locked
 def endgames_review():
     req = request.get_json(silent=True) or {}
-    q = req.get('quality')
-    if isinstance(q, bool) or not isinstance(q, int) or not (0 <= q <= 5):
+    q = _review_quality(req)
+    if q is None:
         return jsonify({'success': False, 'error': tr('Valutazione non valida.')}), 400
     p = load_personal()
     e = p['endgames'].get(req.get('id'))
@@ -3732,7 +3826,7 @@ def endgames_review():
         return jsonify({'success': False, 'error': tr('Posizione non trovata.')}), 404
     apply_review(e, q)
     save_personal(p)
-    return jsonify({'success': True, 'srs': e['srs'], 'stats': e['stats']})
+    return jsonify({'success': True, 'quality': q, 'srs': e['srs'], 'stats': e['stats']})
 
 # ----- Accesso dal telefono (stessa rete Wi-Fi) -----
 # Di serie il server ascolta solo su 127.0.0.1. Con l'accesso attivo (settings.json) si accende anche un

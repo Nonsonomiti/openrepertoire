@@ -152,7 +152,8 @@ const I18N_EN = /*DICT*/{
 "Corsi e varianti eliminati restano qui 30 giorni, con cadenza e statistiche.":"Deleted courses and lines stay here for 30 days, with their schedule and stats.",
 "Eliminare questa variante? Resta nel cestino per 30 giorni.":"Delete this line? It stays in the bin for 30 days.","Resta nel cestino per 30 giorni.":"It stays in the bin for 30 days.",
 "già presenti in questo corso":"already in this course","linee erano già in altri corsi e restano lì":"lines were already in other courses and stay there",
-"Copie giornaliere di corsi e dati personali nella sottocartella backups (ultime 14)":"Daily copies of courses and personal data in the backups subfolder (last 14)","ancora nessuna":"none yet"
+"Copie giornaliere di corsi e dati personali nella sottocartella backups (ultime 14)":"Daily copies of courses and personal data in the backups subfolder (last 14)","ancora nessuna":"none yet",
+"in":"in","Basta linee nuove per oggi.":"That's enough new lines for today.","Oggi hai imparato":"Today you learned","linea nuova":"new line","linee nuove":"new lines","limite":"limit",": si cambia in Repertorio → Personalizza":": change it in Repertoire → Appearance","Domani ne arrivano altre: intanto ripassa quelle che sai.":"More arrive tomorrow: meanwhile, review the ones you know.","Continua comunque":"Continue anyway","Linee nuove al giorno":"New lines per day","Impara si ferma dopo queste linee nuove al giorno; 0 = nessun limite.":"Learn stops after this many new lines a day; 0 = no limit."
 }/*END*/;
 function tr(s) {
     return (I18N_LANG === 'en' && Object.prototype.hasOwnProperty.call(I18N_EN, s)) ? I18N_EN[s] : s;

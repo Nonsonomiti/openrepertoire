@@ -84,7 +84,9 @@ Arrows and circles drawn by the author in the PGN appear on the board by themsel
 
 The line then leaves the "to learn" list and comes back in **Review** when it's due.
 
-**How the schedule works.** You don't rate yourself: the app counts your mistakes. In a review, no mistakes means Easy, one means Hard, two or more means Forgotten. A line played correctly returns after 6 hours, 1 day, 3 days, 7 days, then at growing intervals up to 6 months at most. A forgotten line returns after 10 minutes and starts its sequence again.
+**How the schedule works.** You don't rate yourself: the app counts your mistakes in proportion to your moves in the line (without the skipped opening). No mistakes means Easy. One mistake means Remembered if the line has at least 10 of your moves, otherwise Hard. Two or more mistakes mean Hard up to one mistake every four moves, Forgotten beyond that. A line played correctly returns after 6 hours, 1 day, 3 days, 7 days, then at growing intervals up to 6 months at most. A forgotten line doesn't start from scratch: its interval drops to about a third (1 day at least), so a line at 6 months comes back after 54 days. You repeat your mistakes straight away, at the end of the line. Each line also has an ease, which sets how fast its intervals grow: it drops a little with mistakes and recovers with correct reviews.
+
+**Due today.** A line is due for the whole day it falls due on, and the day ends at 4 in the morning: in the morning you already see the lines due tonight, and the counter at the top counts them all. The exception is the first review after learning a line, which comes after exactly 6 hours.
 
 **During training:**
 
@@ -96,7 +98,9 @@ The line then leaves the "to learn" list and comes back in **Review** when it's 
 
 **Reading a line.** Click a line in Repertoire to walk through it with its comments, without being tested. Use Space or the arrow keys. Moves in comments can be clicked to see them on the board; when a comment gives a starting position (courses exported from Chessable write it as a FEN), the moves after it start from there.
 
-**The list on the left.** In Learn, Review and reading, the list follows your groups, and the next line comes in the order you see: you study one group at a time.
+**The list on the left.** In Learn, Review and reading, the list follows your groups, and the next line comes in the order you see: you study one group at a time. In Review the lines most overdue for their interval come first: courses and chapters are in order of urgency, and so are the lines inside each chapter. If you don't finish the list, the ones left are those that can wait.
+
+**New lines per day.** In Repertoire → Appearance you choose how many new lines to learn a day (20 by default, 0 = no limit). Once you reach it, Learn stops and tells you, so you don't get an avalanche of reviews in the following days. **Continue anyway** lifts the limit until tomorrow.
 
 **Reviewing ahead of time.** Before a tournament, the clock icon on a course or chapter makes its lines reviewable now. The schedule isn't otherwise changed.
 
