@@ -157,3 +157,37 @@ def test_esplora_linee_da_fen(page, server):
     page.locator('.exp-start-back').click()
     page.wait_for_function("exploreStart === null")
     assert page.errors == []
+
+
+def test_punti_deboli_e_allenamento(page, server):
+    """Mappa dei punti deboli: dalle Statistiche si apre l'allenamento sulle posizioni sbagliate; una mossa
+       sbagliata torna in fondo, quella giusta passa alla prossima, a fine giro si ricomincia."""
+    pgn = '[Event "A"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *\n\n[Event "B"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 *\n'
+    page.request.post(server + '/api/import', data={'pgn': pgn, 'course': 'C', 'perspective': 'black'})
+    ids = {v['title']: v['id'] for v in page.request.get(server + '/api/due').json()['repertoire']}
+    for title, missed in (('A', [3]), ('B', [3, 5])):
+        page.request.post(server + '/api/review', data={'id': ids[title], 'errors': len(missed), 'moves': 3, 'missed': missed, 'from': 0})
+    page.reload()
+    page.wait_for_function('typeof navTo === "function" && cachedLists.repertoire.length === 2')
+    page.evaluate("navTo('stats')")
+    page.wait_for_function("document.querySelectorAll('#weak-list .weak-item').length === 2")
+    page.locator('#btn-weak-drill').click()
+    page.wait_for_function("drill && drill.i === 0 && board.state.movable.color === 'black'")
+    assert page.evaluate('drill.items[0].moves[0].san') == 'Nc6'
+    _play(page, 'g8f6')                                  # sbagliata: freccia, la posizione torna in fondo
+    page.wait_for_function("drill.items.length === 3")
+    assert page.locator('#status').get_attribute('class').find('is-bad') >= 0
+    _play(page, 'b8c6')
+    page.wait_for_function("drill.i === 1 && board.state.movable.color === 'black'")
+    _play(page, 'f8c5')
+    page.wait_for_function("drill.i === 2 && board.state.movable.color === 'black'")
+    _play(page, 'b8c6')
+    page.wait_for_function("document.querySelector('#btn-drill-again') !== null")
+    assert page.evaluate('[drill.ok, drill.done]') == [1, 2]
+    st = {v['id']: v for v in page.request.get(server + '/api/due').json()['repertoire']}
+    assert st[ids['A']]['stats']['reviews'] == 1         # gli allenamenti non toccano la cadenza
+    page.keyboard.press('Space')
+    page.wait_for_function("drill && drill.i === 0 && drill.done === 0")
+    page.evaluate("navTo('repertorio')")
+    assert page.evaluate('drill') is None
+    assert page.errors == []

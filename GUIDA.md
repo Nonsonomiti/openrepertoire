@@ -163,6 +163,8 @@ Esplora mostra tutto il repertorio come un albero. Scegli colore e corso in alto
 
 Totali, precisione, giorni di studio di fila, tasso di richiamo degli ultimi 14 giorni, accuratezza per corso e colore, ripassi in arrivo nei prossimi 14 giorni e le linee più difficili. Le più difficili sono quelle che sbagli di più negli ultimi 10 ripassi, non quelle con più errori in totale: una linea che sbagliavi mesi fa e ora sai non compare. Cliccane una per rileggerla.
 
+**Posizioni dove sbagli di più.** Sotto le linee più difficili ci sono le posizioni dove sbagli più spesso, con la miniatura della scacchiera. Gli errori si contano mossa per mossa e si sommano per posizione: se più linee passano dalla stessa posizione (anche con un altro ordine di mosse), i tuoi errori lì valgono per tutte. Contano gli ultimi 8 tentativi di ogni tua mossa in ripasso: una mossa che ora sai scende in fretta. Clicca la miniatura per aprire la linea a quella posizione. **Allenati su queste** ti interroga solo su quelle posizioni: arriva la mossa dell'avversario e giochi la tua. Vale ogni mossa che il tuo repertorio prevede da lì. Se sbagli vedi la freccia, rigiochi la mossa giusta e la posizione torna in fondo, una volta. L'esito del primo tentativo entra nella mappa; la cadenza delle linee non cambia.
+
 ## 8. L'area Personale
 
 Partite, avversari e finali stanno separati dai corsi (`games.json` e `personal.json`). Costruisci e Sparring richiedono il [token](#10-token-lichess).

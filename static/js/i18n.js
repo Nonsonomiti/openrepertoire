@@ -180,7 +180,21 @@ const I18N_EN = /*DICT*/{
 "Linee da una posizione propria":"Lines from a custom position",
 "Finali e tattiche partono da un FEN: dalla posizione iniziale non si raggiungono.":"Endgames and tactics start from a FEN: they can't be reached from the initial position.",
 "Corso di destinazione":"Target course",
-"Con un corso esistente lo aggiorni a una versione nuova: vedi prima le differenze, le linee uguali tengono i ripassi e quelle tolte vanno nel cestino.":"Pick an existing course to update it to a new version: you see the differences first, unchanged lines keep their reviews and removed ones go to the bin."
+"Con un corso esistente lo aggiorni a una versione nuova: vedi prima le differenze, le linee uguali tengono i ripassi e quelle tolte vanno nel cestino.":"Pick an existing course to update it to a new version: you see the differences first, unchanged lines keep their reviews and removed ones go to the bin.",
+"Allenati su queste":"Drill these",
+"Errori sommati per posizione: una mossa sbagliata in più linee pesa di più. Contano i ripassi e gli allenamenti su posizioni.":"Mistakes added up per position: a move you miss in several lines weighs more. Reviews and position drills count.",
+"Posizioni dove sbagli di più":"Positions where you go wrong most",
+"Allenamento finito":"Drill finished",
+"Apri la linea a questa posizione":"Open the line at this position",
+"Nel repertorio da qui":"In your repertoire from here",
+"Nessun errore registrato per posizione: si riempie con i ripassi.":"No mistakes recorded per position yet: it fills up as you review.",
+"Nessuna posizione da allenare qui.":"No positions to drill here.",
+"Posizione":"Position",
+"Punti deboli":"Weak spots",
+"di nuovo":"again",
+"giuste al primo colpo":"right at the first try",
+"in 1 linea":"in 1 line",
+"tentativi":"attempts"
 }/*END*/;
 function tr(s) {
     return (I18N_LANG === 'en' && Object.prototype.hasOwnProperty.call(I18N_EN, s)) ? I18N_EN[s] : s;
