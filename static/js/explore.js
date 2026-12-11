@@ -514,3 +514,49 @@ function modelGamesHtml(d, g) {
             '<span class="db-game-meta">' + (mv ? escHtml(mv.san) + ' · ' : '') + res + (m.year ? ' · ' + m.year : '') + ' ↗</span></a>';
     }).join('') + '</div>';
 }
+
+// --- COPERTURA DEL REPERTORIO: le risposte frequenti dell'avversario che il repertorio non copre ---
+// In background sul server (una richiesta all'explorer per posizione, al massimo 30): qui l'avanzamento.
+let _covGaps = [];
+function covParams() {
+    let db = $('#db-source').val() || 'masters', p = { db: db, perspective: explorePerspective, course: exploreCourse || '', group: focusGroup };
+    let back = parseInt($('#db-since').val(), 10);
+    if (back) { let y = new Date().getFullYear() - back; p.since = db === 'masters' ? y : y + '-01'; }
+    if (db === 'lichess') { p.speeds = $('#db-speeds').val(); p.ratings = $('#db-ratings').val(); }
+    return p;
+}
+function covRun() {
+    let p = covParams();
+    $('#cov-run').prop('disabled', true);
+    $('#cov-list').empty();
+    $('#cov-status').html(tr("Interrogo il database…"));
+    $.ajax({ url: '/api/coverage', type: 'POST', contentType: 'application/json', data: JSON.stringify(p) }).done(function(job) {
+        if (job.error) { $('#cov-run').prop('disabled', false); $('#cov-status').empty(); $('#cov-list').html(job.error === 'no_token' ? dbTokenBox('') : '<div class="empty-msg">' + dbErrMsg(job.error) + '</div>'); return; }
+        pxJob(job, function(n) { $('#cov-status').html(tr("Posizioni interrogate") + ': ' + n + pxCancelLink()); }).then(function(r) {
+            $('#cov-run').prop('disabled', false);
+            covRender(r, p);
+        });
+    }).fail(function() { $('#cov-run').prop('disabled', false); $('#cov-status').html(tr("Server non raggiungibile.")); });
+}
+function covRender(r, p) {
+    if (!r.success) { $('#cov-status').empty(); $('#cov-list').html('<div class="empty-msg">' + (/^Cancelled/.test(String(r.error)) ? tr("Annullato.") : dbErrMsg(r.error)) + '</div>'); return; }
+    _covGaps = r.gaps || [];
+    let dbName = p.db === 'masters' ? tr("Maestri (OTB)") : tr("Online (Lichess)");
+    $('#cov-status').html(`<div class="db-cov"><span class="db-cov-n ${r.covered >= 90 ? 'cov-hi' : (r.covered >= 70 ? 'cov-mid' : 'cov-lo')}">${r.covered}%</span> ${tr("delle partite arriva in fondo a una tua linea")}</div>`
+        + `<div>${dbName} · ${r.asked} ${r.asked === 1 ? tr("posizione interrogata") : tr("posizioni interrogate")}${r.rest ? ' · ' + r.rest + '% ' + tr("non esplorato (limite di richieste)") : ''}</div>`);
+    $('#cov-list').html(_covGaps.length ? _covGaps.map(function(g, i) {
+        let tip = g.share + '% ' + tr("delle partite in questa posizione") + ' · ' + g.games + ' ' + tr("partite");
+        return `<div class="exp-move cov-gap" role="button" tabindex="0" onclick="covOpen(${i})" title="${escHtml(tip)}">
+            <span class="cov-line">${escHtml(g.line)} <b>${escHtml(g.san)}</b></span>
+            <span class="exp-count">${g.weight.toLocaleString(I18N_LOCALE)}% ${tr("delle tue partite")}</span></div>`;
+    }).join('') : '<div class="empty-msg">' + tr("Nessun buco sopra il 2% delle partite: il repertorio copre le risposte frequenti.") + '</div>');
+}
+// Apre in Esplora la posizione del buco (prima della risposta dell'avversario), col database aperto
+function covOpen(i) {
+    let g = _covGaps[i];
+    if (!g) return;
+    exploreStart = null; explorePath = g.path.slice(); exploreForward = [g.uci];
+    exploreLoad();
+    if (!$('#db-content').is(':visible')) dbToggle();
+    document.getElementById('views').scrollTop = 0;
+}

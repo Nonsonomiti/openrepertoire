@@ -300,3 +300,24 @@ def test_mosse_da_tastiera_alla_cieca(page, server):
     page.wait_for_function("document.querySelector('#review-result strong') !== null")
     assert page.evaluate('mistakeCount') == 0
     assert page.errors == []
+
+
+def test_copertura_del_repertorio(page, server, app, monkeypatch):
+    """Esplora → Copertura: i buchi pesati (explorer finto), clic = la posizione in Esplora."""
+    db = {'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -': [('e5', 600), ('c5', 300), ('e6', 100)]}
+    monkeypatch.setattr(app, 'lichess_token', lambda: 'lip_test')
+    monkeypatch.setattr(app, 'explorer_get', lambda d, p, t: ({'moves': [{'san': s, 'white': n, 'draws': 0, 'black': 0}
+                                                                         for s, n in db.get(' '.join(p['fen'].split()[:4]), [])]}, None))
+    page.request.post(server + '/api/import', data={'pgn': '[Event "A"]\n\n1. e4 e5 2. Nf3 *\n\n[Event "B"]\n\n1. e4 c5 2. Nf3 *\n',
+                                                     'course': 'C', 'perspective': 'white'})
+    page.reload()
+    page.wait_for_function('typeof navTo === "function" && cachedLists.repertoire.length === 2')
+    page.evaluate("navTo('esplora')")
+    page.locator('.panel-title', has_text='Copertura del repertorio').click()
+    page.locator('#cov-run').click()
+    page.wait_for_function("document.querySelectorAll('#cov-list .cov-gap').length === 1")
+    assert '90%' in page.locator('#cov-status').inner_text()
+    assert '1. e4 e6' in page.locator('#cov-list').inner_text()
+    page.locator('#cov-list .cov-gap').click()
+    page.wait_for_function("explorePath.join(' ') === 'e2e4' && exploreForward[0] === 'e7e6'")
+    assert page.errors == []
