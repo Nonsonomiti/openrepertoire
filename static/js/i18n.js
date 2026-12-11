@@ -234,7 +234,12 @@ const I18N_EN = /*DICT*/{
 "meno":"less",
 "più":"more",
 "ripassi nei prossimi 30 giorni, in media":"reviews in the next 30 days, on average",
-"settimane":"weeks"
+"settimane":"weeks",
+"Mossa non valida qui":"Not a legal move here",
+"Non è il tuo turno.":"It isn't your turn.",
+"Gioca":"Play",
+"Scrivi la mossa":"Type the move",
+"Scrivi la mossa: Nf3, exd5, O-O, e2e4":"Type the move: Nf3, exd5, O-O, e2e4"
 }/*END*/;
 function tr(s) {
     return (I18N_LANG === 'en' && Object.prototype.hasOwnProperty.call(I18N_EN, s)) ? I18N_EN[s] : s;

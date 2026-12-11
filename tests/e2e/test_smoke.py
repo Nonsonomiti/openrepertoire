@@ -264,3 +264,39 @@ def test_calendario_di_studio(page, server):
     assert page.locator('.bar-chart.dense .bar-col').count() == 30
     assert '1 giorno di studio' in page.locator('.cal-foot').inner_text()
     assert page.errors == []
+
+
+def test_mosse_da_tastiera_alla_cieca(page, server):
+    """Alla cieca compare il campo: le mosse scritte (SAN, coordinate, iniziali italiane) valgono come trascinate."""
+    page.request.post(server + '/api/import', data={'pgn': '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. O-O *', 'course': 'C', 'perspective': 'white'})
+    vid = page.request.get(server + '/api/due').json()['repertoire'][0]['id']
+    page.request.post(server + '/api/review', data={'id': vid, 'quality': 5})
+    page.request.post(server + '/api/review_now', data={'ids': [vid]})
+    page.reload()
+    page.wait_for_function('typeof navTo === "function" && cachedLists.review.length === 1')
+    start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+    parse = lambda t, fen=start: page.evaluate('([t, f]) => { let m = parseTypedMove(t, f); return m && m.san; }', [t, fen])
+    assert parse('Nf3') == 'Nf3' and parse('nf3') == 'Nf3' and parse('g1f3') == 'Nf3' and parse('g1-f3') == 'Nf3'
+    assert parse('Cf3') == 'Nf3' and parse('e4!') == 'e4' and parse('Nf6') is None and parse('') is None
+    castle = 'r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4'
+    assert parse('O-O', castle) == 'O-O' and parse('0-0', castle) == 'O-O' and parse('o-o', castle) == 'O-O'
+    assert parse('Ba4', castle) == 'Ba4' and parse('Aa4', castle) == 'Ba4'
+
+    page.locator('.navlink[data-nav="ripassa"]').click()
+    page.wait_for_function("phase === 'REVIEW' && canUserMove()")
+    assert not page.locator('#move-entry').is_visible()
+    page.keyboard.press('b')
+    assert page.locator('#move-entry').is_visible()
+    inp = page.locator('#move-input')
+    assert page.evaluate("document.activeElement.id") == 'move-input'
+    inp.fill('Nf6')                                           # non legale qui: nessun errore contato
+    inp.press('Enter')
+    assert 'Mossa non valida' in page.locator('#move-entry-msg').inner_text()
+    assert page.evaluate('mistakeCount') == 0
+    for i, mv in enumerate(['e4', 'Cf3', 'f1b5', '0-0']):
+        page.wait_for_function('canUserMove() && moveIndex === %d' % (2 * i))
+        inp.fill(mv)
+        inp.press('Enter')
+    page.wait_for_function("document.querySelector('#review-result strong') !== null")
+    assert page.evaluate('mistakeCount') == 0
+    assert page.errors == []

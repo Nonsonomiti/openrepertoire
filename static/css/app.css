@@ -355,6 +355,12 @@ textarea.fen-input { height: 50px; resize: vertical; font-family: var(--font-mon
 .lichess-btn:hover { color: var(--text-bright); background: var(--bg-elev2); border-color: var(--border-strong); }
 .lichess-btn:active { background: var(--bg-sidebar); }
 .board-size-btn { width: 32px; padding: 0; font-size: 16px; line-height: 1; }
+/* Mosse da tastiera (alla cieca): campo sotto la scacchiera */
+.move-entry { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; }
+.move-entry[hidden] { display: none; }
+.move-entry .import-select { width: 220px; margin-top: 0; font-variant-numeric: tabular-nums; }
+.move-entry .lichess-btn { height: 34px; }
+.move-entry-msg { flex-basis: 100%; min-height: 14px; font-size: var(--fs-xs); color: var(--accent-red); text-align: center; }
 .move-progress { margin-top: 10px; min-height: 16px; font-size: var(--fs-xs); color: var(--text-faint); text-align: center; font-variant-numeric: tabular-nums; }
 .move-progress b { color: var(--text-main); font-weight: 500; }
 
