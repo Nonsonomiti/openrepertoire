@@ -161,7 +161,7 @@ Esplora mostra tutto il repertorio come un albero. Scegli colore e corso in alto
 - **Nota**: scrivi le tue note su una posizione e segnale come Posizione chiave, Manca analisi o Idea. La nota appartiene alla posizione, quindi compare anche se ci arrivi con un altro ordine di mosse. La stessa nota compare, e si modifica, anche mentre leggi una variante. L'elenco **Note sulle posizioni** sta nel Repertorio: ogni nota ha la miniatura della posizione, un filtro per tipo, «Apri in Esplora» e un link a Lichess. Le tue note non toccano mai i commenti del corso.
 - **Database Lichess**: le mosse giocate davvero, dai maestri o online, con filtri per anno, cadenza ed Elo. Una spunta segna le mosse del tuo repertorio; un segnale di avviso quelle dell'avversario a cui non hai risposta. Mostra quante partite copre il tuo repertorio e, coi maestri, le partite modello. Serve il [token](#10-token-lichess).
 - **Analisi Lichess (cloud)**: valutazione del motore e linee migliori, quando Lichess le ha per quella posizione. Il token non serve.
-- **Trasposizioni & conflitti**: posizioni raggiunte da più ordini di mosse. "Conflitto" vuol dire che dalla stessa posizione hai due tue mosse diverse: conviene controllare.
+- **Trasposizioni & conflitti**: posizioni raggiunte da più ordini di mosse. "Conflitto" vuol dire che dalla stessa posizione hai due tue mosse diverse. Sotto il conflitto ci sono le tue mosse con quante linee le giocano: clicca quella da tenere e le linee che giocano le altre da quella posizione vanno in pausa. Non si cancella niente: **Annulla** nel messaggio le riprende subito, oppure le riprendi una per una dal Repertorio. Quando resta una sola mossa attiva il conflitto diventa "risolto".
 
 ## 7. Statistiche
 

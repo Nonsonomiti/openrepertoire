@@ -232,3 +232,21 @@ def test_prepara_il_torneo(page, server):
     page.locator('#toast-wrap .toast-act').click()          # Annulla
     page.wait_for_function("cachedLists.review.length === 0")
     assert page.errors == []
+
+
+def test_risolvi_un_conflitto(page, server):
+    pgn = ('[Event "A"]\n\n1. d4 Nf6 2. c4 e6 3. Nc3 *\n\n[Event "B"]\n\n1. c4 e6 2. d4 Nf6 3. Nc3 *\n\n'
+           '[Event "C"]\n\n1. c4 e6 2. d4 Nf6 3. Nf3 *\n')
+    page.request.post(server + '/api/import', data={'pgn': pgn, 'course': 'Q', 'perspective': 'white'})
+    page.reload()
+    page.wait_for_function('typeof navTo === "function" && cachedLists.repertoire.length === 3')
+    page.evaluate("navTo('esplora')")
+    page.locator('.panel-title', has_text='Trasposizioni').click()
+    page.locator('.transp-pick', has_text='Nc3').click()
+    page.locator('#modal-overlay .btn', has_text='Metti in pausa').click()
+    page.wait_for_function("document.querySelector('.transp-badge') && document.querySelector('.transp-badge').textContent === 'risolto'")
+    page.wait_for_function("Object.values(globalVariantsMap).filter(v => v.paused).length === 1")
+    page.locator('#toast-wrap .toast-act').click()          # Annulla: riprese
+    page.wait_for_function("Object.values(globalVariantsMap).filter(v => v.paused).length === 0")
+    page.wait_for_function("document.querySelector('.transp-badge').textContent === 'conflitto'")
+    assert page.errors == []
