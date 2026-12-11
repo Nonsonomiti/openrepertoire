@@ -112,6 +112,8 @@ A quel punto la linea esce da "da imparare" e torna in **Ripassa** quando è il 
 
 **Mosse di un'altra linea.** Se nel ripasso giochi una mossa che il tuo repertorio prevede da quella posizione ma in un'altra linea (o in un ramo dell'autore), non conta come errore: l'app te lo dice e ti chiede di riprovare.
 
+**Allenamento sui bivi.** In Ripassa, **Bivi** ti interroga solo sulle posizioni dove l'avversario ha due o più risposte nel tuo repertorio: per ognuna arriva una sua risposta e giochi la tua mossa. Sono i punti dove si sbaglia davvero; le mosse uguali in tutte le linee si saltano. Usa le linee già imparate e non in pausa del gruppo attivo; in Esplora **Allena i bivi** fa lo stesso col corso e il colore scelti. Ogni giro ne prende fino a 20: prima quelle dove sbagli di più, le altre in ordine casuale. Funziona come l'allenamento sui punti deboli (vedi [Statistiche](#7-statistiche)) e la cadenza delle linee non cambia.
+
 **Saltare quello che sai.** Nel menu del tema in alto, sotto Ripasso, puoi attivare "Salta l'inizio già giocato bene oggi". Le linee che condividono le prime mosse partono da dove cambiano.
 
 ## 5. Gestire il repertorio

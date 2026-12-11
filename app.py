@@ -5,6 +5,7 @@ import copy
 import io
 import json
 import os
+import random
 import re
 import hashlib
 import mimetypes
@@ -1351,9 +1352,9 @@ def _drill_item(vid, v, ply):
             'title': v.get('title', ''), 'course': v.get('course', ''), 'chapter': v.get('chapter', ''),
             'perspective': persp, 'lines': len((idx['reach'].get(key) or {}).get('by_var', ())) or 1}
 
-def weak_positions(scope=None, perspective=None, limit=10):
-    """Le posizioni dove sbagli di piu': esiti di tutte le linee sommati per posizione (stesso colore).
-       Punteggio errori / (esiti + 2), come le linee piu' difficili; contano solo le posizioni con errori."""
+def _weak_agg(scope=None, perspective=None, only_errors=True):
+    """{(posizione, colore): {n, errors, best: (errori, linea, indice)}}: gli esiti di tutte le linee sommati
+       per posizione. only_errors: solo le linee con almeno un errore (bastano per la classifica)."""
     lines, prog = lines_view(), progress_view()
     agg = {}
     for vid, e in prog.items():
@@ -1364,7 +1365,7 @@ def weak_positions(scope=None, perspective=None, limit=10):
         if perspective and persp != perspective:
             continue
         pos = _line_pos(e, v)
-        if not pos or not any('1' in b for b in pos.values()):
+        if not pos or (only_errors and not any('1' in b for b in pos.values())):
             continue
         board, last = _board_for(v), max(pos)
         for i, m in enumerate(v.get('moves') or []):
@@ -1384,6 +1385,15 @@ def weak_positions(scope=None, perspective=None, limit=10):
                 board.push(mv)
             except ValueError:
                 break
+    return agg
+
+def _weak_score(a):
+    return a['errors'] / (a['n'] + 2) if a else 0
+
+def weak_positions(scope=None, perspective=None, limit=10):
+    """Le posizioni dove sbagli di piu': esiti di tutte le linee sommati per posizione (stesso colore).
+       Punteggio errori / (esiti + 2), come le linee piu' difficili; contano solo le posizioni con errori."""
+    lines, agg = lines_view(), _weak_agg(scope, perspective)
     ranked = sorted((a for a in agg.values() if a['errors']),
                     key=lambda a: (-a['errors'] / (a['n'] + 2), -a['errors']))
     out = []
@@ -1401,6 +1411,53 @@ def api_weak():
     limit = request.args.get('limit', type=int) or 10
     return jsonify({'items': weak_positions(course_scope(request.args.get('course'), request.args.get('group')),
                                             persp if persp in ('white', 'black') else None, max(1, min(limit, 50)))})
+
+# ===== Allenamento sui bivi: le posizioni dove l'avversario ha due o piu' risposte nel tuo repertorio =====
+# Per ogni sua risposta, la posizione che ne esce e la tua mossa: e' li' che si sbaglia davvero (le mosse
+# forzate, uguali in tutte le linee, si saltano). Solo linee gia' imparate e non in pausa.
+def fork_positions(scope=None, perspective=None):
+    lines, prog = lines_view(), progress_view()
+    out = []
+    for persp in ([perspective] if perspective else ['white', 'black']):
+        idx = _build_index(scope, persp)
+        own = persp == 'white'
+        weak = _weak_agg(scope, persp, only_errors=False)
+        for key, kids in idx['children'].items():
+            r = idx['reach'].get(key)
+            if len(kids) < 2 or not r or (r['turn'] == 'w') == own:
+                continue                       # tocca a te, o l'avversario ha una risposta sola
+            for ch in kids.values():
+                after = ch.get('next')
+                ra = idx['reach'].get(after) if after else None
+                if not ra or not ra['owner_moves']:
+                    continue                   # dopo questa risposta non hai una mossa preparata
+                item = None
+                for vid, ply in ra['by_var'].items():
+                    e = prog.get(vid) or {}
+                    v = lines.get(vid) or {}
+                    if e.get('paused') or mai_studiata(e) or ply >= len(v.get('moves') or []) \
+                            or ply not in user_plies(v, ply):
+                        continue
+                    item = _drill_item(vid, v, ply)
+                    if item:
+                        break
+                if item:
+                    a = weak.get((after, persp))
+                    item.update(score=round(_weak_score(a), 4), errors=(a or {}).get('errors', 0), n=(a or {}).get('n', 0),
+                                replies=len(kids))
+                    out.append(item)
+    return out
+
+@app.route('/api/forks', methods=['GET'])
+def api_forks():
+    """Le posizioni dei bivi, prima quelle dove sbagli di piu', le altre in ordine casuale; limit (20)."""
+    persp = request.args.get('perspective')
+    limit = max(1, min(request.args.get('limit', type=int) or 20, 200))
+    items = fork_positions(course_scope(request.args.get('course'), request.args.get('group')),
+                           persp if persp in ('white', 'black') else None)
+    random.shuffle(items)
+    items.sort(key=lambda x: -x['score'])   # sort stabile: a parita' resta l'ordine casuale
+    return jsonify({'items': items[:limit], 'total': len(items)})
 
 @app.route('/api/drill/result', methods=['POST'])
 @locked
@@ -1947,11 +2004,14 @@ def _build_index(scope=None, perspective=None):
                 starts.setdefault(sf, []).append(vid)
         persp_white = (v.get('perspective', 'white') == 'white')
         path = []
+        prev = None   # la mossa di prima: le si segna la posizione a cui porta ('next', per i bivi)
         for m in v.get('moves', []):
             uci = m.get('uci')
             if not uci:
                 break
             k = _pos_key(board)
+            if prev is not None and 'next' not in prev:
+                prev['next'] = k
             try:
                 mv = chess.Move.from_uci(uci)
             except ValueError:
@@ -1965,6 +2025,7 @@ def _build_index(scope=None, perspective=None):
                 ch = {'uci': uci, 'san': san, 'count': 0, 'comment': '', 'sample_var_id': vid}
                 node[uci] = ch
             ch['count'] += 1
+            prev = ch
             if not ch['comment'] and m.get('comment'):
                 ch['comment'] = m['comment']
             r = reach.get(k)

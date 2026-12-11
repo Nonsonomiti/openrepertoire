@@ -16,8 +16,11 @@ function startDrill(items, title) {
     drill.orig = drill.items.map(function(x) { return Object.assign({}, x); });
     currentVariation = null; sessionKind = null; phase = 'NONE'; isPreviewing = false;
     showArea('corsi'); lsSet('area', 'corsi'); setNavActive('ripassa');
-    showView('train');
     $('#train-sidebar').hide();
+    showView('train');
+    // la scacchiera si e' spostata (lista a sinistra nascosta): chessground ricalcola le sue misure solo
+    // a scroll o resize, e senza i clic cadrebbero sulle case di prima
+    setTimeout(function() { window.dispatchEvent(new Event('resize')); }, 30);
     $('#train-chips').empty(); $('#read-controls, #read-note').hide(); $('#btn-hint, #btn-pause').hide();
     $('#title').text(title).attr('title', title);
     drillShow();
@@ -128,3 +131,13 @@ function moveNumberLabel(fen) {   // "12." col Bianco al tratto, "12..." col Ner
 }
 function openWeak(i) { let w = _weakItems[i]; if (w) openExploreLine(w.id, w.ply); }
 function drillWeak() { startDrill(_weakItems, tr("Punti deboli")); }
+
+// --- Bivi: dalla Ripassa (gruppo attivo) o da Esplora (corso e colore scelti) ---
+function drillForks(course, perspective) {
+    $.get('/api/forks', { group: course ? '' : focusGroup, course: course || '', perspective: perspective || '' }, function(d) {
+        let items = d.items || [];
+        if (!items.length) { showToast(tr("Nessun bivio: servono linee imparate dove l'avversario ha più risposte."), 'error'); return; }
+        let title = tr("Bivi") + (d.total > items.length ? ' · ' + items.length + ' ' + tr("di") + ' ' + d.total : '');
+        startDrill(items, title);
+    }).fail(function() { showToast(tr("Errore di comunicazione col server."), 'error'); });
+}

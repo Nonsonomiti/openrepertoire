@@ -191,3 +191,24 @@ def test_punti_deboli_e_allenamento(page, server):
     page.evaluate("navTo('repertorio')")
     assert page.evaluate('drill') is None
     assert page.errors == []
+
+
+def test_bivi_da_ripassa_e_da_esplora(page, server):
+    pgn = '[Event "A"]\n\n1. e4 e5 2. Nf3 *\n\n[Event "B"]\n\n1. e4 c5 2. Nf3 *\n'
+    page.request.post(server + '/api/import', data={'pgn': pgn, 'course': 'C', 'perspective': 'white'})
+    for v in page.request.get(server + '/api/due').json()['repertoire']:
+        page.request.post(server + '/api/review', data={'id': v['id'], 'quality': 5})
+    page.reload()
+    page.wait_for_function('typeof navTo === "function" && cachedLists.repertoire.length === 2')
+    page.evaluate("navTo('ripassa')")
+    page.locator('#btn-forks').click()
+    page.wait_for_function("drill && drill.items.length === 2 && board.state.movable.color === 'white'")
+    assert page.locator('#title').inner_text() == 'Bivi'
+    _play(page, 'g1f3')
+    page.wait_for_function("drill.i === 1 && board.state.movable.color === 'white'")
+    _play(page, 'g1f3')
+    page.wait_for_function("document.querySelector('#btn-drill-again') !== null")
+    page.evaluate("navTo('esplora')")
+    page.locator('button', has_text='Allena i bivi').click()
+    page.wait_for_function("drill && drill.items.length === 2")
+    assert page.errors == []

@@ -194,7 +194,11 @@ const I18N_EN = /*DICT*/{
 "di nuovo":"again",
 "giuste al primo colpo":"right at the first try",
 "in 1 linea":"in 1 line",
-"tentativi":"attempts"
+"tentativi":"attempts",
+"Bivi":"Branch points",
+"Nessun bivio: servono linee imparate dove l'avversario ha più risposte.":"No branch points: you need learned lines where the opponent has more than one reply.",
+"Allena i bivi":"Drill branch points",
+"Solo le posizioni dove l'avversario ha più risposte nel tuo repertorio: giochi la tua mossa":"Only the positions where the opponent has several replies in your repertoire: you play your move"
 }/*END*/;
 function tr(s) {
     return (I18N_LANG === 'en' && Object.prototype.hasOwnProperty.call(I18N_EN, s)) ? I18N_EN[s] : s;

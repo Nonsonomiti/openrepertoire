@@ -401,7 +401,7 @@ function syncPauseBtn() {
 let _sidebarKind = null;
 function renderSessionSidebar(kind, force) {
     $('#train-sidebar').show();
-    $('#btn-shuffle-all').prop('hidden', kind !== 'review');
+    $('#btn-shuffle-all, #btn-forks').prop('hidden', kind !== 'review');
     if (force || _sidebarKind !== kind) {
         if (kind === 'review') {
             $('#session-title').text((tr("Da ripassare") + ' · ') + (cachedLists.review || []).length);
