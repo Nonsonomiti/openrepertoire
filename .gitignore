@@ -7,6 +7,9 @@ personal.json*
 # partite scaricate e avversari (prima stavano in personal.json)
 games.json*
 settings.json*
+# copie giornaliere a rotazione e cestino (corsi e varianti eliminati)
+backups/
+trash.json*
 
 # Ignora i file di sistema del Mac
 .DS_Store

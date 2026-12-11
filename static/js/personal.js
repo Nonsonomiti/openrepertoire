@@ -1163,7 +1163,9 @@ function showDataDir() {
         uiHtmlModal(tr("Cartella dei dati"),
             ('<p>' + tr("Corsi, ripassi, partite e impostazioni stanno in") + ':</p><p><b class="px-url">') + escHtml(r.path) + '</b></p>' +
             ('<p class="panel-hint">' + tr("Per portarli su un altro computer copia i file di questa cartella (repertoire.json, personal.json, games.json, lichess_token.txt).") + ' ') +
-            (tr("Se prima usavi la versione col codice, copia qui i file che avevi accanto ad app.py.") + '</p>'),
+            (tr("Se prima usavi la versione col codice, copia qui i file che avevi accanto ad app.py.") + '</p>') +
+            ('<p class="panel-hint">' + tr("Copie giornaliere di corsi e dati personali nella sottocartella backups (ultime 14)") + ': ' +
+             ((r.backups || []).length ? escHtml(r.backups.slice(0, 2).join(', ')) + (r.backups.length > 2 ? '…' : '') : tr("ancora nessuna")) + '.</p>'),
             [{ label: tr("Chiudi"), cls: 'btn-read' }, { label: tr("Apri la cartella"), fn: function() { pxPost('/api/data_dir'); } }]);
     });
 }

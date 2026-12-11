@@ -62,6 +62,8 @@ Vai in Repertorio → **Importa corso (PGN)**.
 
 Il corso prende il nome del file. Se importi due volte le stesse linee, i doppioni vengono saltati e i tuoi progressi restano. Le linee con mosse illegali vengono saltate e l'app ti dice quante sono.
 
+Una linea identica a una che hai già in un altro corso (stessa posizione di partenza e stesse mosse) non viene copiata: resta nel corso dov'era, con i suoi progressi, e la ripassi una volta sola. L'app ti dice quante sono e in quali corsi stanno, così sai che nel corso nuovo mancano. Anche nell'editor, se salvi una linea che esiste già in un altro corso, il messaggio ti dice in quale.
+
 **Automatico** prende il colore dalla scacchiera dello studio Lichess. Se non c'è e il PGN parte da una posizione impostata, giochi il lato che ha il tratto. Va bene per i corsi di tattica e strategia.
 
 **Studi Lichess.** Scarica il PGN dello studio da Lichess e importalo. L'app usa il nome dello studio come corso, il nome del capitolo come capitolo e l'orientamento della scacchiera come tuo colore (scegli Automatico).
@@ -111,6 +113,8 @@ Le icone su ogni riga servono a:
 - **Corso**: impararlo, ripassarlo in ordine casuale, renderlo ripassabile subito, sceglierne i gruppi, rinominarlo, eliminarlo. Per eliminare un corso intero devi scrivere `delete` come conferma.
 - **Capitolo**: aggiungere una linea, ripassarlo in ordine casuale, renderlo ripassabile subito, aggiungerlo a uno o più gruppi, rinominarlo, unirlo a un altro capitolo.
 - **Linea**: modificare le mosse, duplicarla in una nuova linea, metterla in pausa o riprenderla, esportarla, spostarla in un altro corso o capitolo, eliminarla.
+
+**Cestino.** Un corso o una linea eliminati finiscono nel cestino per 30 giorni, con progressi, statistiche e gruppi. Subito dopo l'eliminazione compare **Ripristina** per qualche secondo; più tardi li ritrovi nel menu "⋯" → **Cestino**, dove puoi ripristinarli o eliminarli per sempre. Se nel frattempo hai reimportato le stesse linee, il ripristino tiene quelle che ci sono e non le sovrascrive.
 
 ### Gruppi di corsi
 
@@ -212,6 +216,8 @@ Menu "⋯" → **Cartella dei dati** mostra dove sta tutto e la apre. Per un bac
 - `lichess_token.txt`: il token
 
 Le cartelle predefinite sono `Library/Application Support/OpenRepertoire` nella tua cartella Inizio su Mac, `%APPDATA%\OpenRepertoire` su Windows e `~/.local/share/openrepertoire` su Linux. Con la versione col codice, i file stanno accanto ad `app.py`.
+
+**Copie automatiche.** Al primo salvataggio di ogni giorno l'app copia `repertoire.json` e `personal.json` nella sottocartella `backups` (per esempio `backups/repertoire-20261211.json`) e tiene le ultime 14 copie di ciascuno. Per tornare a un giorno passato, chiudi l'app e copia quel file al posto di `repertoire.json` (o `personal.json`), togliendo la data dal nome. `trash.json` contiene il cestino.
 
 Puoi anche tenere una copia in PGN con Esporta / backup, che però non contiene i progressi.
 
