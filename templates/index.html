@@ -340,6 +340,15 @@
                     </div>
                     </div>
                     <div class="panel-box">
+                        <div class="panel-title" role="button" tabindex="0" onclick="$('#cov-content').slideToggle(200)">Copertura del repertorio <span>▼</span></div>
+                        <div class="panel-collapse" id="cov-content" style="display:none;">
+                            <p class="panel-hint mt-0">Segue il tuo repertorio (colore e corso scelti sopra) con le risposte dell'avversario nelle proporzioni del database Lichess, con le scelte del pannello Database. Elenca le risposte frequenti a cui non hai una mossa preparata, prima quelle che incontrerai più spesso.</p>
+                            <button class="btn" id="cov-run" onclick="covRun()">Trova i buchi</button>
+                            <div id="cov-status" class="lx-meta"></div>
+                            <div id="cov-list"></div>
+                        </div>
+                    </div>
+                    <div class="panel-box">
                         <div class="panel-title" role="button" tabindex="0" onclick="lxToggle()">Analisi Lichess (cloud) <span>▼</span></div>
                         <div class="panel-collapse" id="lx-content" style="display:none;">
                             <div id="lx-list"></div>

@@ -239,7 +239,19 @@ const I18N_EN = /*DICT*/{
 "Non è il tuo turno.":"It isn't your turn.",
 "Gioca":"Play",
 "Scrivi la mossa":"Type the move",
-"Scrivi la mossa: Nf3, exd5, O-O, e2e4":"Type the move: Nf3, exd5, O-O, e2e4"
+"Scrivi la mossa: Nf3, exd5, O-O, e2e4":"Type the move: Nf3, exd5, O-O, e2e4",
+"Annullato.":"Cancelled.",
+"Nessun buco sopra il 2% delle partite: il repertorio copre le risposte frequenti.":"No gaps above 2% of games: your repertoire covers the frequent replies.",
+"Posizioni interrogate":"Positions queried",
+"delle partite arriva in fondo a una tua linea":"of games reach the end of one of your lines",
+"delle partite in questa posizione":"of the games in this position",
+"delle tue partite":"of your games",
+"non esplorato (limite di richieste)":"not explored (request limit)",
+"posizioni interrogate":"positions queried",
+"Copertura del repertorio":"Repertoire coverage",
+"Trova i buchi":"Find the gaps",
+"Segue il tuo repertorio (colore e corso scelti sopra) con le risposte dell'avversario nelle proporzioni del database Lichess, con le scelte del pannello Database. Elenca le risposte frequenti a cui non hai una mossa preparata, prima quelle che incontrerai più spesso.":"Follows your repertoire (colour and course chosen above) with the opponent's replies in the proportions of the Lichess database, using the Database panel's choices. Lists the frequent replies you have no prepared move for, the ones you'll meet most often first.",
+"posizione interrogata":"position queried"
 }/*END*/;
 function tr(s) {
     return (I18N_LANG === 'en' && Object.prototype.hasOwnProperty.call(I18N_EN, s)) ? I18N_EN[s] : s;

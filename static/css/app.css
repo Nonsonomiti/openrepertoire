@@ -541,6 +541,9 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 .transp-own { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; font-size: var(--fs-xs); color: var(--text-dim); }
 .transp-own-lab { font-weight: 600; color: var(--text-main); }
 .transp-pick { height: 28px; font-size: var(--fs-xs); }
+.cov-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
+.cov-line b { color: var(--text-bright); font-weight: 600; }
+#cov-status { margin: 10px 0 6px; }
 .transp-line:hover { color: var(--text-bright); }
 /* Note sulle posizioni */
 .note-box { padding: 12px 14px; }

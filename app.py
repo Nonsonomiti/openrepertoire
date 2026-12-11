@@ -3698,6 +3698,103 @@ def _job_view(job):
     return {'id': job['id'], 'state': job['state'], 'count': job['count'], 'phase': job.get('phase'),
             'result': job['result']}
 
+# ----- Copertura del repertorio: dove studiare dopo -----
+# Si segue il TUO repertorio con le risposte dell'avversario nelle proporzioni del database Lichess (maestri
+# o online): partendo dalle posizioni dove arrivi piu' spesso, una richiesta all'explorer per ognuna dove
+# tocca all'avversario. Una sua risposta giocata spesso a cui non hai una mossa preparata e' un buco; il
+# peso di un buco e' quante delle tue partite ci passano (probabilita' di arrivarci x frequenza della mossa).
+COVERAGE_MAX = 30          # posizioni interrogate (una richiesta ciascuna)
+COVERAGE_MIN_SHARE = 0.02  # risposte giocate meno del 2% in quella posizione: non sono buchi da elencare
+
+def coverage_report(scope, persp, db, params, token, job=None):
+    import heapq
+    idx = _build_index(scope, persp)
+    children, own = idx['children'], persp == 'white'
+    gaps, seen, asked = [], set(), 0
+    mass = {'ends': 0.0, 'gaps': 0.0, 'rest': 0.0, 'minor': 0.0}
+    heap, tie = [(-1.0, 0, [], chess.Board())], 0
+    while heap:
+        negp, _, path, board = heapq.heappop(heap)
+        prob, k = -negp, _pos_key(board)
+        if k in seen:            # trasposizione: gia' contata dall'altra strada (la piu' frequente)
+            continue
+        seen.add(k)
+        kids = {u: c for u, c in (children.get(k) or {}).items() if u != '0000'}
+        if not kids:
+            mass['ends'] += prob   # fine delle tue linee: fin qui sei coperto
+            continue
+        if board.turn == own:      # tocca a te: segui le tue mosse (se ne hai due, meta' e meta')
+            for u in kids:
+                nb = board.copy(stack=False)
+                nb.push_uci(u)
+                tie += 1
+                heapq.heappush(heap, (-prob / len(kids), tie, path + [u], nb))
+            continue
+        if asked >= COVERAGE_MAX:
+            mass['rest'] += prob
+            continue
+        body, err = explorer_get(db, dict(params, fen=board.fen(), moves=20, topGames=0, recentGames=0), token)
+        asked += 1
+        _tick(job, asked)
+        if err:
+            if asked == 1:
+                return {'success': False, 'error': err}
+            mass['rest'] += prob
+            continue
+        moves = _explorer_moves(board, body)
+        total = sum(m['games'] for m in moves)
+        if not total:              # nel database nessuno arriva qui: niente da coprire
+            mass['ends'] += prob
+            continue
+        for m in moves:
+            share = m['games'] / total
+            if m['uci'] in kids:
+                nb = board.copy(stack=False)
+                nb.push_uci(m['uci'])
+                tie += 1
+                heapq.heappush(heap, (-prob * share, tie, path + [m['uci']], nb))
+            elif share >= COVERAGE_MIN_SHARE:
+                mass['gaps'] += prob * share
+                gaps.append({'path': path, 'fen': board.fen(), 'uci': m['uci'], 'san': m['san'], 'share': round(100 * share, 1),
+                             'weight': round(100 * prob * share, 2), 'games': m['games']})
+            else:
+                mass['minor'] += prob * share
+    for g in gaps:
+        g['line'] = _san_line(g['path'])
+    gaps.sort(key=lambda g: -g['weight'])
+    return {'success': True, 'gaps': gaps[:25], 'gaps_total': len(gaps), 'asked': asked, 'max': COVERAGE_MAX,
+            'covered': round(100 * mass['ends']), 'uncovered': round(100 * (mass['gaps'] + mass['minor'])),
+            'rest': round(100 * mass['rest'])}
+
+def _san_line(path):
+    """'1. e4 c5 2. Nf3' dalle mosse UCI dalla posizione iniziale."""
+    board, out = chess.Board(), []
+    for u in path:
+        mv = chess.Move.from_uci(u)
+        if board.turn == chess.WHITE:
+            out.append('%d.' % board.fullmove_number)
+        out.append(board.san(mv))
+        board.push(mv)
+    return ' '.join(out)
+
+@app.route('/api/coverage', methods=['POST'])
+def api_coverage():
+    """Avvia il calcolo della copertura (in background: /api/jobs/<id>). {perspective, course?, group?,
+       db: masters|lichess, speeds?, ratings?, since?}"""
+    req = request.get_json(silent=True) or {}
+    token = lichess_token()
+    if not token:
+        return jsonify({'error': 'no_token'})
+    persp = _color_arg(req.get('perspective'))
+    db = req.get('db') if req.get('db') in ('masters', 'lichess') else 'lichess'
+    params = {'since': str(req['since'])} if req.get('since') else {}
+    if db == 'lichess':   # cadenze ed Elo valgono solo per il database online
+        params.update({k: str(req[k]) for k in ('speeds', 'ratings') if req.get(k)})
+    scope = course_scope(req.get('course'), req.get('group'))
+    key = (persp, db, tuple(sorted(params.items())), req.get('course') or '', req.get('group') or '')
+    job = _start_job('coverage', key, lambda job: coverage_report(scope, persp, db, params, token, job))
+    return jsonify(_job_view(job))
+
 @app.route('/api/jobs/<jid>', methods=['GET'])
 def job_status(jid):
     job = _jobs.get(jid)
