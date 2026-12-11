@@ -43,7 +43,7 @@ function pxJob(job, onCount) {
     pxJobs[job.id] = true;
     let poll = function() {
         $.get('/api/jobs/' + job.id).done(function(j) {
-            if (onCount) onCount(j.count || 0);
+            if (onCount) onCount(j.count || 0, j);
             if (j.state === 'done') { delete pxJobs[job.id]; d.resolve(j.result || {}); }
             else setTimeout(poll, 600);
         }).fail(function() { delete pxJobs[job.id]; d.resolve({ success: false, error: tr("il server non ha risposto.") }); });
@@ -572,41 +572,91 @@ function openOpponent() {
 }
 function opLoadRecent() {
     $.get('/api/personal/state', function(s) {
-        $('#opp-recent').html((s.opponents || []).map(function(o) {
-            return '<button class="px-chip" onclick="opPick(\'' + esc(o.site) + '\', \'' + esc(o.name) + '\')">' + escHtml(o.name) +
-                ' <span>' + (o.site === 'lichess' ? 'Lichess' : 'Chess.com') + ' · ' + o.n + '</span></button>';
+        let list = s.opponents || [], by = {}, seen = {};
+        list.forEach(function(o) { by[o.key] = o; });
+        $('#opp-recent').html(list.map(function(o) {
+            if (seen[o.key]) return '';
+            let p = o.also && by[o.also] && by[o.also].also === o.key ? by[o.also] : null;   // lo stesso giocatore sull'altro sito
+            seen[o.key] = true;
+            if (p) seen[p.key] = true;
+            let site = function(x) { return x.site === 'lichess' ? 'Lichess' : 'Chess.com'; };
+            return '<button class="px-chip" onclick="opPick(\'' + esc(o.site) + '\', \'' + esc(o.name) + '\', \'' + esc(p ? p.name : '') + '\')">' +
+                escHtml(o.name + (p ? ' / ' + p.name : '')) + ' <span>' + site(o) + (p ? ' + ' + site(p) : '') + ' · ' + (o.n + (p ? p.n : 0)) + '</span></button>';
         }).join(''));
     });
 }
-function opPick(site, name) { $('#opp-site').val(site); $('#opp-user').val(name); opScan(false); }
+function opPick(site, name, name2) {
+    $('#opp-site').val(site); $('#opp-user').val(name); $('#opp-user2').val(name2 || ''); $('#opp-source').val('games');
+    opScan(false);
+}
 function opFiltersChanged() { pxFilters('opp'); if (op.key) opScan(false); }
 function opColorChanged() { lsSet('oppColor', $('#opp-color').val()); if (op.key) opScan(false); }
+function opAccounts() {   // il suo account, piu' (facoltativo) lo stesso giocatore sull'altro sito
+    let site = $('#opp-site').val();
+    return { site: site, user: $('#opp-user').val().trim(), site2: site === 'lichess' ? 'chesscom' : 'lichess', user2: $('#opp-user2').val().trim() };
+}
+function opStatus(html, bad) { $('#opp-status').html(html).css('color', bad ? 'var(--accent-red)' : 'var(--text-faint)'); }
+function opErr(code) {
+    if (code === 'no_lichess') return escHtml(tr("L'explorer per giocatore c'è solo su Lichess: scrivi il suo account Lichess."));
+    return pxErr(code);
+}
 function opScan(refresh) {
-    let user = $('#opp-user').val().trim();
-    if (!user) { $('#opp-status').text(tr("Scrivi il nome utente.")).css('color', 'var(--accent-red)'); return; }
+    let acc = opAccounts();
+    if (!acc.user) { opStatus(escHtml(tr("Scrivi il nome utente.")), true); return; }
     op.color = $('#opp-color').val();
-    $('#opp-status').text((tr("Scarico e analizzo le sue partite") + '…')).css('color', 'var(--text-faint)');
-    pxPost('/api/opponent/scan', $.extend({ site: $('#opp-site').val(), user: user, max: parseInt($('#opp-max').val(), 10), color: op.color, refresh: !!refresh }, pxFilters('opp')))
+    if ($('#opp-source').val() === 'explorer') { opExplore(acc); return; }
+    opStatus(escHtml(tr("Scarico e analizzo le sue partite") + '…'));
+    pxPost('/api/opponent/scan', $.extend(acc, { max: parseInt($('#opp-max').val(), 10), color: op.color, refresh: !!refresh }, pxFilters('opp')))
         .done(function(r) {
-            if (!r.success) { $('#opp-status').html(pxErr(r.error)).css('color', 'var(--accent-red)'); return; }
-            if (r.job) {   // download in background: finito quello, si rilegge il resoconto
-                let show = function(n) { $('#opp-status').html(escHtml(tr("Scarico e analizzo le sue partite") + '… ' + (n ? n + ' ' + tr("partite") : '')) + pxCancelLink()).css('color', 'var(--text-faint)'); };
-                show(0);
-                pxJob(r.job, show).done(function(res) {
-                    if (!res.success) { $('#opp-status').html(pxErr(res.error)).css('color', 'var(--accent-red)'); return; }
+            if (!r.success) { opStatus(pxErr(r.error), true); return; }
+            if (r.job) {   // download in background (uno per account): finiti quelli, si rilegge il resoconto
+                let counts = {};
+                let show = function() {
+                    let n = Object.keys(counts).reduce(function(a, k) { return a + counts[k]; }, 0);
+                    opStatus(escHtml(tr("Scarico e analizzo le sue partite") + '… ' + (n ? n + ' ' + tr("partite") : '')) + pxCancelLink());
+                };
+                show();
+                $.when.apply($, (r.jobs || [r.job]).map(function(j) { return pxJob(j, function(n) { counts[j.id] = n; show(); }); })).done(function() {
+                    let res = Array.prototype.slice.call(arguments).filter(function(x) { return !x.success; })[0];
+                    if (res) { opStatus(pxErr(res.error), true); return; }
                     opScan(false);
                 });
                 return;
             }
-            op.key = r.key; op.report = r;
-            $('#opp-status').html((tr("Partite scaricate") + ' ') + pxWhen(r.fetched) + (' · <span class="sfn-clear" role="button" tabindex="0" onclick="opScan(true)">' + tr("riscarica") + '</span>') +
-                (' · <span class="sfn-clear" role="button" tabindex="0" onclick="opRemove()">' + tr("dimentica") + '</span>')).css('color', 'var(--text-faint)');
-            $('#opp-main').show();
-            opRender(r);
-            op.nav.setOrient(op.color);
-            op.nav.goPath([]);
-            opLoadRecent();
+            op.key = r.key; op.report = r; op.source = 'games';
+            opStatus((tr("Partite scaricate") + ' ') + pxWhen(r.fetched) + (' · <span class="sfn-clear" role="button" tabindex="0" onclick="opScan(true)">' + tr("riscarica") + '</span>') +
+                (' · <span class="sfn-clear" role="button" tabindex="0" onclick="opRemove()">' + tr("dimentica") + '</span>'));
+            opShow(r);
         });
+}
+// Tutta la sua storia su Lichess, senza scaricare: il resoconto dall'explorer per giocatore
+function opExplore(acc) {
+    opStatus(escHtml(tr("Chiedo a Lichess le sue partite") + '…'));
+    pxPost('/api/opponent/explore', $.extend({}, acc, { color: op.color }, pxFilters('opp'))).done(function(r) {
+        if (!r.success) { opStatus(opErr(r.error), true); return; }
+        let done = function(res) {
+            if (!res.success) { opStatus(opErr(res.error), true); return; }
+            op.key = res.key; op.report = res; op.source = 'explorer'; op.player = res.name;
+            opStatus(escHtml(tr("Tutta la sua storia su Lichess") + ' · ' + res.positions + ' ' + tr("posizioni analizzate")) +
+                (res.complete ? '' : ' · ' + escHtml(tr("Lichess sta ancora leggendo le sue partite: riprova tra qualche minuto."))));
+            opShow(res);
+        };
+        if (!r.job) { done(r); return; }
+        let show = function(n, j) {
+            let txt = (j && j.phase === 'walk') ? tr("Analizzo le posizioni del tuo repertorio") + '… ' + n
+                : tr("Lichess indicizza le sue partite") + '… ' + (n ? n + ' ' + tr("partite") : '');
+            opStatus(escHtml(txt) + pxCancelLink());
+        };
+        show(0);
+        pxJob(r.job, show).done(done);
+    });
+}
+function opShow(r) {
+    $('#opp-main').show();
+    opRender(r);
+    op.nav.setOrient(op.color);
+    op.nav.goPath([]);
+    opLoadRecent();
 }
 function opRemove() {
     pxPost('/api/opponent/remove', { key: op.key }).done(function() {
@@ -618,7 +668,8 @@ function opRemove() {
 function opRender(r) {
     let theirs = op.color === 'white' ? tr("Nero") : tr("Bianco"), n = r.games, s = r.score, cov = r.coverage;
     let pct = function(x, tot) { return (tot ? Math.round(100 * x / tot) : 0) + '%'; };
-    let html = '<div class="px-sum-h"><b>' + escHtml(r.name) + ('</b> ' + tr("col") + ' ') + theirs + ': ' + n + (n === 1 ? (' ' + tr("partita")) : (' ' + tr("partite"))) + (' (' + tr("su") + ' ') + r.total + (' ' + tr("scaricate") + ')');
+    let html = '<div class="px-sum-h"><b>' + escHtml(r.name) + ('</b> ' + tr("col") + ' ') + theirs + ': ' + n + (n === 1 ? (' ' + tr("partita")) : (' ' + tr("partite"))) +
+        (r.source === 'explorer' ? ' ' + tr("su Lichess, tutta la sua storia") : (' (' + tr("su") + ' ') + r.total + (' ' + tr("scaricate") + ')'));
     if (n) html += (' · ' + tr("vince il") + ' ') + pct(s.win, n) + (', ' + tr("patta il") + ' ') + pct(s.draw, n) + (', ' + tr("perde il") + ' ') + pct(s.loss, n);
     html += '</div>';
     let rn = pxRatedNote(r.rated_unknown, ' · <span class="sfn-clear" role="button" tabindex="0" onclick="opScan(true)">' + tr("riscarica") + '</span>');
@@ -633,6 +684,10 @@ function opRender(r) {
           ('</b> ' + tr("resta nella tua preparazione fino in fondo, il") + ' <b>') + pct(cov.exit, inRep) + ('</b> ' + tr("ne esce prima per una sua mossa (elenco sotto)")) +
           (cov.dev ? (', ' + tr("il") + ' ') + pct(cov.dev, inRep) + (' ' + tr("per una mossa dei suoi avversari")) : '') + '.'
         : (tr("Nessuna sua partita entra nel tuo repertorio col") + ' ') + (op.color === 'white' ? tr("Bianco") : tr("Nero")) + '.') + '</div>';
+    if (cov.rest) html += '<div class="px-sum-row">' + escHtml(tr("Per il") + ' ' + pct(cov.rest, inRep) + ' ' + tr("delle partite l'analisi si è fermata prima della fine del repertorio (al massimo 40 posizioni): l'albero sotto le mostra tutte.")) + '</div>';
+    if (r.accounts && r.accounts.length > 1) html += '<div class="px-sum-row">' + r.accounts.map(function(a) {
+        return escHtml((a.site === 'lichess' ? 'Lichess' : 'Chess.com') + ' ' + a.name + ': ' + a.n + ' ' + tr("partite"));
+    }).join(' · ') + '</div>';
     $('#opp-summary').html(html);
     $('#opp-exits-n').text(r.exits.length || '');
     $('#opp-exits').html(r.exits.length ? pxExitRows(r.exits, 'op', op.color, 'avversario') : ('<div class="empty-msg">' + tr("Nessuna uscita: dove arriva, sei preparato.") + '</div>'));
@@ -649,13 +704,17 @@ function opTrain() {
 }
 function opLoadTree() {
     if (!op.key) return;
-    let my = ++op.treeReq;
+    let my = ++op.treeReq, xp = op.source === 'explorer';
     $('#opp-crumb').text(op.nav.path.length ? pxSans(op.nav.path) : tr("Posizione iniziale"));
-    pxPost('/api/opponent/tree', $.extend({ key: op.key, color: op.color, path: op.nav.path }, pxFilters('opp'))).done(function(t) {
+    let body = xp ? { site: 'lichess', user: op.player } : { key: op.key };
+    pxPost(xp ? '/api/opponent/explorer_tree' : '/api/opponent/tree', $.extend(body, { color: op.color, path: op.nav.path }, pxFilters('opp'))).done(function(t) {
         if (my !== op.treeReq) return;
+        if (t.error) { $('#opp-moves').html('<div class="empty-msg">' + opErr(t.error) + '</div>'); return; }
         op.nav.top = t.moves.length ? t.moves[0].uci : null;
         op.nav.setBase(t.mine ? t.rep.map(function(r) { return moveArrow(r.uci, 'green'); }) : []);
-        $('#opp-moves').html(pxTreeRows(t, 'op', false));
+        $('#opp-moves').html((t.indexing ? '<div class="px-rep-line">' + escHtml(tr("Lichess sta ancora leggendo le sue partite: i numeri crescono.")) + '</div>' : '') +
+            pxTreeRows(t, 'op', false));
+        if (t.indexing) setTimeout(function() { if (my === op.treeReq) opLoadTree(); }, 4000);
     });
 }
 
@@ -1231,4 +1290,111 @@ function pxQr(el, text) {
     };
     if (window.qrcode) draw();
     else $.getScript('/static/js/qrcode.js').done(draw);
+}
+
+// =====================================================================================
+// ---------- STUDI LICHESS (pannelli Importa ed Esporta dei Corsi) ----------
+// Lo studio si legge e si scrive col token salvato sul server: per gli studi privati e per crearne di
+// nuovi servono i permessi study:read e study:write (il token dell'explorer, senza permessi, legge solo
+// gli studi pubblici, dal link).
+var st = { acct: null, loaded: false };
+function stTokenBox(msg, url) {
+    return escHtml(msg) + ' <a href="' + escHtml(url) + '" target="_blank" rel="noopener">' + tr("Crea un token") + '</a> ' +
+        tr("con i permessi study:read e study:write e incollalo qui (vale anche per il database Lichess).") +
+        '<div class="db-setup"><input id="study-token" type="password" class="import-select" placeholder="lip_…" autocomplete="off">' +
+        '<button class="btn" onclick="stSaveToken()">' + tr("Salva") + '</button></div>';
+}
+function studyInit(force) {
+    if (st.loaded && !force) return;
+    st.loaded = true;
+    $.get('/api/lichess/account', function(a) {
+        st.acct = a;
+        let box = $('#study-acct');
+        if (!a.present) { box.html(stTokenBox(tr("Gli studi pubblici si importano dal link; per i tuoi studi privati e per crearne di nuovi serve un token."), a.scope_url)); return; }
+        if (a.error) { box.html(escHtml(tr("Lichess non risponde: si possono provare gli studi dal link.")) + ' <code>' + escHtml(a.error) + '</code>'); return; }
+        if (!a.valid) { box.html(stTokenBox(tr("Il token salvato non è più valido."), a.scope_url)); return; }
+        box.html(a.read ? escHtml(tr("Collegato come") + ' ' + a.user + (a.write ? '' : ' · ' + tr("il token non può creare studi"))) + (a.write ? '' : ' <a href="' + escHtml(a.scope_url) + '" target="_blank" rel="noopener">' + tr("Crea un token") + '</a>')
+            : stTokenBox(tr("Il token salvato vede solo gli studi pubblici."), a.scope_url));
+        stLoadStudies();
+    });
+}
+function stLoadStudies() {
+    $.get('/api/lichess/studies', function(r) {
+        if (!r.success || !r.studies.length) { $('#study-pick').hide(); return; }
+        $('#study-pick').html('<option value="">' + escHtml(tr("I tuoi studi") + ' (' + r.studies.length + ')') + '</option>' + r.studies.map(function(s) {
+            return '<option value="' + escHtml(s.id) + '">' + escHtml(s.name) + '</option>';
+        }).join('')).show();
+    });
+}
+function stSaveToken() {
+    let tok = $('#study-token').val();
+    if (!tok || !tok.trim()) return;
+    $('#study-acct').text(tr("Verifico il token") + '…');
+    pxPost('/api/lichess_token', { token: tok }).done(function(r) {
+        if (r.success) { showToast(tr("Token salvato ✓")); studyInit(true); }
+        else $('#study-acct').html(stTokenBox(dbErrMsg(r.error), (st.acct || {}).scope_url || '#'));
+    });
+}
+function stErr(code, url) {
+    url = url || (st.acct || {}).scope_url || '#';
+    let link = ' <a href="' + escHtml(url) + '" target="_blank" rel="noopener">' + tr("Crea un token") + '</a> ' +
+        tr("con i permessi study:read e study:write e incollalo in Importa corso → Da uno studio Lichess.");
+    if (code === 'no_scope') return tr("Il token non ha il permesso sugli studi.") + link;
+    if (code === 'no_token') return tr("Serve un token Lichess.") + link;
+    if (code === 'not_found') return tr("Studio non trovato (o privato e il token non lo vede).");
+    return pxErr(code);
+}
+function stStatus(id, html, bad) { $(id).html(html).css('color', bad ? 'var(--accent-red)' : 'var(--text-faint)'); }
+function studyImport() {
+    let id = $('#study-id').val().trim() || $('#study-pick').val();
+    if (!id) { stStatus('#study-import-status', escHtml(tr("Scegli uno studio o incolla il link.")), true); return; }
+    let show = function(n) { stStatus('#study-import-status', escHtml(tr("Scarico lo studio") + '… ' + (n ? n + ' ' + tr("capitoli") : '')) + pxCancelLink()); };
+    show(0);
+    pxPost('/api/lichess/study_import', { study: id, course: $('#study-course').val().trim(), perspective: $('#study-persp').val(),
+                                          tree: $('#study-tree').is(':checked') })
+        .done(function(r) {
+            if (!r.success) { stStatus('#study-import-status', escHtml(r.error || '?'), true); return; }
+            pxJob(r.job, show).done(function(res) {
+                if (!res.success) { stStatus('#study-import-status', stErr(res.error), true); return; }
+                let other = res.elsewhere || [], nOther = other.reduce(function(a, x) { return a + x.count; }, 0);
+                stStatus('#study-import-status', escHtml(res.imported + ' ' + tr("varianti importate") + ' · ' + (res.courses || []).join(', ') +
+                    (res.already ? ' · ' + res.already + ' ' + tr("già presenti in questo corso") : '') +
+                    (nOther ? ' · ' + nOther + ' ' + tr("linee erano già in altri corsi e restano lì") + ': ' +
+                              other.map(function(x) { return dn(x.course) + ' (' + x.count + ')'; }).join(', ') : '')));
+                showToast(res.imported + ' ' + tr("varianti importate"), 'success');
+                if (focusGroup) showToast(tr("I corsi nuovi sono fuori dai gruppi: li vedi con «Tutti i corsi» in alto."));
+                loadDueVariations();
+            });
+        })
+        .fail(function(x) { stStatus('#study-import-status', escHtml(((x.responseJSON || {}).error) || tr("il server non ha risposto.")), true); });
+}
+function studyExport() {
+    // la stessa scelta dell'export PGN: varianti spuntate, oppure corso (o gruppo) e capitoli
+    let body = { visibility: $('#study-vis').val(), strip: $('#export-strip').is(':checked'), onechapter: $('#export-onechapter').is(':checked') };
+    if (selMode && selectedIds.size) body.ids = Array.from(selectedIds).join(',');
+    else {
+        body.course = $('#export-course').val() || '';
+        if (!body.course && focusGroup) body.group = focusGroup;
+        if (body.onechapter) {
+            let cbs = $('.exp-ch-cb'), picked = cbs.filter(':checked').map(function() { return this.value; }).get();
+            if (!picked.length) { showToast(tr("Seleziona almeno un capitolo da includere."), 'error'); return; }
+            if (picked.length < cbs.length) body.chapters = picked;
+        } else if ($('#export-chapter').val()) body.chapters = [$('#export-chapter').val()];
+    }
+    let show = function(n) { stStatus('#study-export-status', escHtml(tr("Creo lo studio su Lichess") + '… ' + (n ? n + ' ' + tr("capitoli") : '')) + pxCancelLink()); };
+    show(0);
+    pxPost('/api/lichess/study_export', body).done(function(r) {
+        if (!r.success) { stStatus('#study-export-status', stErr(r.error, r.scope_url), true); return; }
+        pxJob(r.job, show).done(function(res) {
+            let links = (res.studies || []).map(function(s) {
+                return '<a href="' + escHtml(s.url) + '" target="_blank" rel="noopener">' + escHtml(s.name) + '</a>';
+            }).join(' · ');
+            if (!res.success || res.error) {
+                stStatus('#study-export-status', stErr(res.error) + (links ? ' · ' + (res.chapters || 0) + '/' + (res.total || 0) + ' ' + tr("capitoli") + ': ' + links : ''), true);
+                return;
+            }
+            stStatus('#study-export-status', escHtml(tr("Studio creato") + ' (' + res.chapters + ' ' + tr("capitoli") + '):') + ' ' + links);
+            showToast(tr("Studio creato"), 'success');
+        });
+    });
 }
