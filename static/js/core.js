@@ -469,7 +469,7 @@ function uiModal(opts) {
             body.append($('<div class="exp-ch-head modal-checks-head"></div>').append($('<span></span>').text(opts.checks.length + ' ' + tr("capitoli")), $('<span></span>').append(all, none)));
         }
         if (checks) body.append(checks);
-        if (isPrompt) { input = $('<input class="import-select modal-input" autocomplete="off">').val(opts.defaultValue || '').attr('placeholder', opts.placeholder || null); body.append(input); }
+        if (isPrompt) { input = $('<input class="import-select modal-input" autocomplete="off">').attr('type', opts.inputType || 'text').attr('min', opts.min || null).val(opts.defaultValue || '').attr('placeholder', opts.placeholder || null); body.append(input); }
         let hint = null;
         if (opts.requireText) {
             if (!input) { input = $('<input class="import-select modal-input" autocomplete="off">'); body.append(input); }
@@ -918,6 +918,7 @@ function renderList(dataArray, listId, mode) {
         let grpBtn = isRep ? `<button class="btn-delete" onclick="editGroups('${esc(course)}', null, event)" title="${tr("Gruppi del corso")}" aria-label="${tr("Gruppi del corso")} ${escHtml(course)}"><i class="ico i-folder"></i></button>` : '';
         let delBtn = isRep ? `<button class="btn-delete" onclick="deleteCourse('${esc(course)}', event)" title="${tr("Elimina corso")}" aria-label="${tr("Elimina il corso")} ${escHtml(course)}"><i class="ico i-trash"></i></button>` : '';
         let cNowBtn = isRep ? `<button class="btn-delete" onclick="reviewNow('${esc(course)}', null, event)" title="${tr("Rendi ripassabili adesso tutte le varianti del corso")}" aria-label="${tr("Rendi ripassabile adesso il corso")} ${escHtml(course)}"><i class="ico i-clock"></i></button>` : '';
+        let cPrepBtn = isRep ? `<button class="btn-delete" onclick="prepareTournament('${esc(course)}', null, event)" title="${tr("Prepara il torneo: le linee del corso distribuite sui giorni che mancano")}" aria-label="${tr("Prepara il torneo col corso")} ${escHtml(course)}"><i class="ico i-calendar"></i></button>` : '';
         // dentro un gruppo: quanti capitoli del corso ci stanno, e il pulsante per sceglierli
         let gpath = key.indexOf(GROUP_SEP) < 0 ? '' : key.slice(0, key.indexOf(GROUP_SEP));
         let nIn = gpath ? chaptersIn(course, gpath).length : 0, nAll = gpath ? courseChapters(course).length : 0;
@@ -925,7 +926,7 @@ function renderList(dataArray, listId, mode) {
         let chSelBtn = gpath ? `<button class="btn-delete" onclick="editGroupChapters('${esc(course)}', '${esc(gpath)}', event)" title="${tr("Capitoli in questo gruppo")}" aria-label="${tr("Capitoli in questo gruppo")}: ${escHtml(course)}"><i class="ico i-check"></i></button>` : '';
         let cShufBtn = isRep ? `<button class="btn-delete" onclick="reviewShuffled('${esc(course)}', null, null, event)" title="${tr("Ripasso casuale del corso")}" aria-label="${tr("Ripasso casuale del corso")} ${escHtml(course)}"><i class="ico i-shuffle"></i></button>` : '';
         let cMeta = [courseSide ? sideName(courseSide) : '', isRep ? countMeta(all) : '', partial].filter(Boolean).join(' · ');
-        out.push(`<div class="course-header" role="button" tabindex="0" onclick="toggleCourse('${safeCourse}')"><span>${escHtml(dn(course))}${meta(cMeta)}</span><span>${learnBtn}${cShufBtn}${cNowBtn}${chSelBtn}${grpBtn}${cRenameBtn}${delBtn}▼</span></div>`);
+        out.push(`<div class="course-header" role="button" tabindex="0" onclick="toggleCourse('${safeCourse}')"><span>${escHtml(dn(course))}${meta(cMeta)}</span><span>${learnBtn}${cShufBtn}${cNowBtn}${cPrepBtn}${chSelBtn}${grpBtn}${cRenameBtn}${delBtn}▼</span></div>`);
         // Un contenitore chiuso resta vuoto finche' non lo apri (fillLazy): scrivere tutte le righe
         // di migliaia di varianti faceva 17 MB e 200.000 elementi, e Chrome scattava per secondi.
         let rows = vs => vs.map(v => {
@@ -1002,7 +1003,7 @@ function groupTreeHtml(grouped, courseHtml, listId, tools, order) {   // tools: 
         let btn = function(fn, ico, label) { return `<button class="btn-delete" onclick="${fn}('${esc(p)}', event)" title="${label}" aria-label="${label}: ${escHtml(groupName(p))}"><i class="ico ${ico}"></i></button>`; };
         let kids = shown.filter(function(x) { return groupParent(x) === p; });
         return `<div class="group-header" role="button" tabindex="0" onclick="toggleCourse('${safe}')"><span><i class="ico i-folder"></i>${escHtml(groupName(p))}<span class="row-meta">${!tools ? vs.length : vs.length ? countMeta(vs) : tr("vuoto")}</span></span>`
-            + `<span>${tools ? btn('learnGroup', 'i-play', tr("Impara il gruppo")) + btn('reviewShuffledGroup', 'i-shuffle', tr("Ripasso casuale del gruppo")) + btn('reviewNowGroup', 'i-clock', tr("Rendi ripassabili adesso le varianti del gruppo")) + btn('newGroup', 'i-plus', tr("Nuovo sottogruppo")) + btn('renameGroup', 'i-edit', tr("Rinomina il gruppo")) + btn('dissolveGroup', 'i-x', tr("Sciogli il gruppo")) : ''}▼</span></div>`
+            + `<span>${tools ? btn('learnGroup', 'i-play', tr("Impara il gruppo")) + btn('reviewShuffledGroup', 'i-shuffle', tr("Ripasso casuale del gruppo")) + btn('reviewNowGroup', 'i-clock', tr("Rendi ripassabili adesso le varianti del gruppo")) + btn('prepareTournamentGroup', 'i-calendar', tr("Prepara il torneo: le linee del gruppo distribuite sui giorni che mancano")) + btn('newGroup', 'i-plus', tr("Nuovo sottogruppo")) + btn('renameGroup', 'i-edit', tr("Rinomina il gruppo")) + btn('dissolveGroup', 'i-x', tr("Sciogli il gruppo")) : ''}▼</span></div>`
             + `<div id="${safe}" class="group-content" style="display: ${open ? 'block' : 'none'};">`
             + kids.map(node).join('') + (byGroup[p] || []).map(put).join('') + '</div>';
     }
@@ -1047,6 +1048,38 @@ function dissolveGroup(path, event) {
     });
 }
 function reviewNowGroup(path, event) { reviewNow(null, null, event, path); }
+function prepareTournamentGroup(path, event) { prepareTournament(null, path, event); }
+
+// Prepara il torneo: ogni linea imparata del corso o del gruppo almeno una volta prima della data, lo
+// stesso numero al giorno; il giorno del torneo resta libero. Si puo' annullare dal toast.
+function isoDay(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function prepareTournament(course, group, event) {
+    if (event && event.stopPropagation) event.stopPropagation();
+    let today = new Date(studyDay().s); today.setHours(0, 0, 0, 0);
+    let plus = function(n) { let d = new Date(today); d.setDate(d.getDate() + n); return isoDay(d); };
+    let where = course ? dn(course) : groupName(group);
+    uiPrompt(tr("Quando giochi?") + ' ' + tr("Ogni linea imparata di") + ' «' + where + '» ' + tr("viene ripassata almeno una volta prima, lo stesso numero di linee al giorno. Il giorno del torneo resta libero."),
+             plus(7), { title: tr("Prepara il torneo"), inputType: 'date', min: plus(1), okText: tr("Distribuisci") }).then(function(date) {
+        if (!date) return;
+        $.ajax({
+            url: '/api/prepare', type: 'POST', contentType: 'application/json',
+            data: JSON.stringify({ course: course || null, group: group || null, date: date }),
+            success: function(r) {
+                let msg = !r.total ? tr("Nessuna linea imparata da distribuire.")
+                    : r.total + ' ' + (r.total === 1 ? tr("linea") : tr("linee")) + ' ' + tr("in") + ' ' + r.days + ' ' + (r.days === 1 ? tr("giorno") : tr("giorni")) + ': ' + tr("circa") + ' ' + r.per_day + ' ' + tr("al giorno")
+                      + (r.moved < r.total ? ' (' + (r.total - r.moved) + ' ' + tr("già in tempo") + ')' : '');
+                if (r.unlearned) msg += '. ' + r.unlearned + ' ' + (r.unlearned === 1 ? tr("linea non ancora imparata resta in Impara") : tr("linee non ancora imparate restano in Impara"));
+                let undo = r.moved ? { label: tr("Annulla"), fn: function() {
+                    $.ajax({ url: '/api/prepare', type: 'POST', contentType: 'application/json', data: JSON.stringify({ restore: r.restore }),
+                             success: function() { showToast(tr("Scadenze ripristinate."), 'success'); loadDueVariations(); } });
+                } } : null;
+                showToast(msg + '.', r.total ? 'success' : null, undo, 9000);
+                loadDueVariations();
+            },
+            error: function(x) { showToast((x.responseJSON && x.responseJSON.error) || tr("Errore di comunicazione col server."), 'error'); }
+        });
+    });
+}
 // Riscrive i gruppi di un corso: in ogni gruppo di `sets` ({gruppo: [capitoli]}) ci vanno
 // esattamente quei capitoli. Tutti = il corso intero (vale anche per i capitoli che arriveranno),
 // nessuno = fuori dal gruppo. Gli altri gruppi del corso restano come sono.

@@ -79,6 +79,8 @@ def current_lang():
 
 MSG_EN = {
     "PGN mancante o non valido.": "Missing or invalid PGN.",
+    "Data non valida.": "Invalid date.",
+    "Scegli un giorno da domani in poi.": "Pick a day from tomorrow on.",
     "Linea": "Line",
     "Variante non trovata.": "Line not found.",
     "Dati non validi.": "Invalid data.",
@@ -1513,6 +1515,79 @@ def review_now():
     if count:
         save_progress(prog)
     return jsonify({"success": True, "count": count})
+
+# ===== Prepara il torneo: le linee di un gruppo (o corso) distribuite sui giorni che mancano =====
+@app.route('/api/prepare', methods=['POST'])
+@locked
+def prepare_tournament():
+    """{group | course [, chapter], date: 'AAAA-MM-GG'}: ogni linea imparata e non in pausa viene ripassata
+       almeno una volta prima del giorno del torneo (che resta libero), lo stesso numero di linee al giorno.
+       Le piu' urgenti nei primi giorni; una linea che scade gia' prima del suo giorno resta com'e', le altre
+       vengono anticipate. Come "Ripassa adesso" sposta solo la scadenza: rep, intervallo e facilita' restano.
+       Risponde col vecchio next_review delle linee spostate (undo): {restore: {...}} lo rimette."""
+    req = request.get_json(silent=True) or {}
+    prog = load_progress()
+    if isinstance(req.get('restore'), dict):   # Annulla
+        n = 0
+        for vid, nr in req['restore'].items():
+            if not isinstance(nr, str) or vid not in lines_view():
+                continue
+            try:
+                datetime.fromisoformat(nr)
+            except ValueError:
+                continue
+            prog[vid] = e = _entry(prog, vid)
+            e['srs']['next_review'] = nr
+            n += 1
+        if n:
+            save_progress(prog)
+        return jsonify({'success': True, 'count': n})
+
+    course = req.get('course') if isinstance(req.get('course'), str) else None
+    chapter = req.get('chapter') if isinstance(req.get('chapter'), str) else None
+    scope = course_scope(course, req.get('group'))
+    try:
+        when = datetime.strptime(str(req.get('date')), '%Y-%m-%d').date()
+    except ValueError:
+        return jsonify({'success': False, 'error': tr("Data non valida.")}), 400
+    if scope is None:
+        return jsonify({'success': False, 'error': tr("Corso mancante.")}), 400
+    now = datetime.now()
+    today = study_day(now)
+    days = (when - today).days
+    if days < 1:
+        return jsonify({'success': False, 'error': tr("Scegli un giorno da domani in poi.")}), 400
+
+    todo, unlearned = [], 0
+    for vid, v in lines_view().items():
+        if not in_scope(v, scope) or (chapter and (v.get('chapter') or 'Generale') != chapter):
+            continue
+        e = _entry_view(prog, vid)
+        if e.get('paused'):
+            continue
+        if mai_studiata(e):
+            unlearned += 1
+            continue
+        nr, _ = _srs_due(e.get('srs') or {})
+        todo.append((nr or now, vid))
+    todo.sort()
+    n = len(todo)
+    moved, restore = 0, {}
+    for k, (nr, vid) in enumerate(todo):
+        d = today + timedelta(days=k * days // n)          # 0 = oggi ... days-1 = la vigilia
+        start = now if d == today else datetime.combine(d, datetime.min.time()) + timedelta(hours=DAY_START_HOUR)
+        end = datetime.combine(d + timedelta(days=1), datetime.min.time()) + timedelta(hours=DAY_START_HOUR)
+        e = _entry_view(prog, vid)
+        if is_due(e.get('srs') or {}, start, end):
+            continue                                       # scade gia' entro il suo giorno
+        prog[vid] = e = _entry(prog, vid)
+        restore[vid] = e['srs']['next_review']
+        e['srs']['next_review'] = start.isoformat()
+        moved += 1
+    if moved:
+        save_progress(prog)
+    return jsonify({'success': True, 'total': n, 'moved': moved, 'days': days, 'per_day': -(-n // days) if n else 0,
+                    'unlearned': unlearned, 'restore': restore})
 
 @app.route('/api/pause', methods=['POST'])
 @locked

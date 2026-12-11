@@ -212,3 +212,23 @@ def test_bivi_da_ripassa_e_da_esplora(page, server):
     page.locator('button', has_text='Allena i bivi').click()
     page.wait_for_function("drill && drill.items.length === 2")
     assert page.errors == []
+
+
+def test_prepara_il_torneo(page, server):
+    pgn = '[Event "A"]\n\n1. e4 e5 2. Nf3 *\n\n[Event "B"]\n\n1. e4 c5 2. Nf3 *\n'
+    page.request.post(server + '/api/import', data={'pgn': pgn, 'course': 'C', 'perspective': 'white'})
+    for v in page.request.get(server + '/api/due').json()['repertoire']:
+        page.request.post(server + '/api/review', data={'id': v['id'], 'quality': 5})
+    page.reload()
+    page.wait_for_function('typeof navTo === "function" && cachedLists.repertoire.length === 2')
+    page.evaluate("navTo('repertorio')")
+    page.locator('.course-header .i-calendar').click()
+    inp = page.locator('#modal-overlay input[type=date]')
+    assert inp.input_value() == page.evaluate("(() => { let d = new Date(studyDay().s); d.setHours(0,0,0,0); d.setDate(d.getDate() + 7); return isoDay(d); })()")
+    inp.fill(page.evaluate("(() => { let d = new Date(studyDay().s); d.setHours(0,0,0,0); d.setDate(d.getDate() + 1); return isoDay(d); })()"))
+    page.locator('#modal-overlay .btn', has_text='Distribuisci').click()
+    page.wait_for_function("cachedLists.review.length === 2")
+    assert 'circa 2 al giorno' in page.locator('#toast-wrap').inner_text()
+    page.locator('#toast-wrap .toast-act').click()          # Annulla
+    page.wait_for_function("cachedLists.review.length === 0")
+    assert page.errors == []
