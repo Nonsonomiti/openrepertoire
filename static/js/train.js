@@ -389,6 +389,7 @@ function _handleStep() {
             $('#btn-avanti').click(function() {
                 clearPreview();
                 $('#annotation-box').hide();
+                setCtxShapes([]);   // via le frecce: la mossa ora si gioca a memoria
                 // Prima di lasciarti muovere, la mossa dell'avversario viene rianimata
                 // (input bloccato per la durata dell'animazione).
                 if (pendingOppMove) { playPendingOppMove(); later(function() { waitingForAck = false; syncTrainMovable(); }, animSpeed + 100); }

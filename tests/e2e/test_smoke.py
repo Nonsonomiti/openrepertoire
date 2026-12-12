@@ -96,6 +96,11 @@ def test_impara_consolida_ripassa(page, server):
     page.locator('.navlink[data-nav="impara"]').click()
     page.wait_for_function("phase === 'LEARN'")
     first = page.evaluate('currentVariation.id')
+    # "Fammi muovere" (Spazio) toglie la freccia della mossa da giocare
+    page.wait_for_function("phase === 'LEARN' && checkUserTurn() && $('#btn-avanti').is(':visible')")
+    assert page.evaluate('board.state.drawable.autoShapes.length') > 0
+    page.keyboard.press('Space')
+    page.wait_for_function('board.state.drawable.autoShapes.length === 0')
     _play_line(page, '#btn-start-consolidation')
     page.locator('#btn-start-consolidation').click()
     assert _state(page)['phase'] == 'CONSOLIDATE'
