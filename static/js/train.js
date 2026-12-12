@@ -261,9 +261,12 @@ function checkUserTurn() {
     return turnAtIndex === userColor;
 }
 
-// Commento "vero" = annotazione dal PGN (m.text). I soli rami dell'autore (m.alts) NON contano come
-// annotazione: sulla mossa del computer il Learn non si ferma per loro (si vedono insieme al commento).
-function hasRealAnnotation(m) { return !!(m && m.text); }
+// Commento "vero" = testo dal PGN: m.text o il testo dentro i rami dell'autore (m.alt_notes; nei
+// Chessable spesso tutto il commento sta li': "6. Bc4 (6. Bc4 {is always a typical setup...})").
+// I rami fatti di sole mosse NON contano: sulla mossa del computer il Learn non si ferma per loro.
+function hasRealAnnotation(m) {
+    return !!(m && (m.text || Object.keys(m.alt_notes || {}).some(function(k) { return m.alt_notes[k].some(function(t) { return stripCmds(t); }); })));
+}
 
 // Rami dell'autore: moves[i].alts = [[SAN...]] dalla posizione PRIMA della mossa i, mostrati come
 // nel PGN, uno per riga tra parentesi: "(5... Nf6 6. Nc3 Be7)". I SAN diventano cliccabili come
