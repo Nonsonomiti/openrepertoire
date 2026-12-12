@@ -67,7 +67,7 @@ function openEditor(id, opts) {
         editOrient = (v.perspective === 'black') ? 'black' : 'white';
         (v.moves || []).forEach(function(m) {
             let mv = playUci(editGame, m.uci);
-            if (mv) editMoves.push({ uci: m.uci, san: mv.san, comment: m.comment || '', alts: m.alts || [], alt_notes: m.alt_notes || null });
+            if (mv) editMoves.push({ uci: m.uci, san: mv.san, comment: m.comment || '', alts: m.alts || [], alt_notes: m.alt_notes || null, alt_nest: m.alt_nest || null });
         });
     } else {
         $('#edit-title').val(opts.title || '');
@@ -150,7 +150,7 @@ function editSave() {
             perspective: $('#edit-perspective').val(),
             startFen: editStartFen,
             // i rami dell'autore viaggiano con la mossa (anche in un fork); una mossa rigiocata uguale li ritrova dal server
-            moves: editMoves.map(function(m) { return (m.alts && m.alts.length) ? { uci: m.uci, comment: m.comment, alts: m.alts, alt_notes: m.alt_notes || undefined } : { uci: m.uci, comment: m.comment }; })
+            moves: editMoves.map(function(m) { return (m.alts && m.alts.length) ? { uci: m.uci, comment: m.comment, alts: m.alts, alt_notes: m.alt_notes || undefined, alt_nest: m.alt_nest || undefined } : { uci: m.uci, comment: m.comment }; })
         }),
         success: function(res) {
             showToast(res.rekeyed ? tr("Variante salvata (ricollocata per le nuove mosse).") : tr("Variante salvata."), 'success');

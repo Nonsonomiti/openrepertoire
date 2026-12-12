@@ -490,6 +490,12 @@ def _clean_alt_notes(notes, alts, max_len=20000):
                 out[k] = v
     return out
 
+def _clean_alt_nest(nest, alts):
+    """alt_nest arrivato dal client: solo rami presenti in alts, il contenitore prima del contenuto."""
+    pos = {_alt_key(a): i for i, a in enumerate(alts or [])}
+    return {k: v for k, v in (nest.items() if isinstance(nest, dict) else ())
+            if k in pos and v in pos and pos[v] < pos[k]}
+
 def _alts_from_comments(line):
     """Converte sul posto i rami scritti nei commenti di una linea; True se qualcosa e' cambiato."""
     moves = line.get('moves') or []
@@ -1050,7 +1056,8 @@ def _import_pgn_text(pgn_text, course_name, perspective, tree, course_override=N
 
 def _annotations(moves):
     """Commenti e rami dell'autore di una linea, per capire se una versione nuova li ha cambiati."""
-    return [(m.get('comment') or '', m.get('alts') or [], m.get('alt_notes') or {}) for m in (moves or [])]
+    return [(m.get('comment') or '', m.get('alts') or [], m.get('alt_notes') or {}, m.get('alt_nest') or {})
+            for m in (moves or [])]
 
 def _node_comment(node):
     """Commento dopo la mossa, compatibile python-chess 1.x (node.comment: str) e 2.x (node.comments: list)."""
@@ -1082,31 +1089,39 @@ def _main_line(game):
         main_node = node.variations[0]
         comment, alts = _split_alt_text(_node_comment(main_node), board)   # PGN esportati fino alla 1.1.5
         m = {"uci": main_node.move.uci(), "san": board.san(main_node.move), "comment": comment}
-        branches = [(_branch_sans(alt, board), _branch_notes(alt)) for alt in node.variations[1:]]
-        _add_alts(m, [b for b, _ in branches] + alts)
-        for sans, notes in branches:
+        branches = []
+        for alt in node.variations[1:]:
+            _collect_branches(alt, board, [], None, branches)
+        _add_alts(m, [b for b, _, _ in branches] + alts)
+        top = {_alt_key(b) for b, _, p in branches if not p} | {_alt_key(a) for a in alts}
+        for sans, notes, parent in branches:
             _add_alt_notes(m, sans, notes)
+            if parent and _alt_key(sans) not in top:   # lo stesso ramo anche fuori: resta fuori
+                m.setdefault('alt_nest', {}).setdefault(_alt_key(sans), _alt_key(parent))
         moves_data.append(m)
         board.push(main_node.move)
         node = main_node
     return moves_data
 
-def _branch_sans(node, board):
-    """Il proseguimento principale di un ramo, dalla sua prima mossa: [SAN, ...]."""
-    b, sans = board.copy(stack=False), []
+# Rami dentro un ramo ("(20...Qf8 21.Be3 (21.b4 ...) 21...Bxe3)"): anche loro in moves[i].alts, con
+# tutte le SAN dalla posizione di moves[i] (prefisso del ramo che li contiene + le loro), e
+# moves[i].alt_nest = {chiave del ramo interno: chiave del ramo che lo contiene} per mostrarli dentro.
+def _collect_branches(start, board, prefix, parent, out):
+    """Il ramo che parte da start (board = posizione prima di start, prefix = le SAN fin li') e i rami
+       annidati, in ordine di PGN: out += [(sans, notes, parent sans)]. notes come in alt_notes."""
+    b, sans, notes = board.copy(stack=False), list(prefix), [''] * len(prefix) + [_node_starting_comment(start)]
+    nested, node = [], start
     while node is not None:
         sans.append(b.san(node.move))
         b.push(node.move)
-        node = node.variations[0] if node.variations else None
-    return sans
-
-def _branch_notes(node):
-    """I commenti del ramo che parte da node: [prima della 1a mossa, dopo ogni mossa...]."""
-    notes = [_node_starting_comment(node)]
-    while node is not None:
         notes.append(_node_comment(node))
+        if len(node.variations) > 1:
+            nested.append((b.copy(stack=False), list(sans), node.variations[1:]))
         node = node.variations[0] if node.variations else None
-    return notes
+    out.append((sans, notes, parent))
+    for nb, pre, alts in nested:
+        for alt in alts:
+            _collect_branches(alt, nb, pre, sans, out)
 
 def _tree_lines(game):
     """Import ad albero (repertori propri: ChessBase/SCID/studi con rami): ogni foglia del PGN e' una
@@ -2639,6 +2654,9 @@ def _save_line(req):
             notes = _clean_alt_notes(m.get('alt_notes'), md.get('alts'))
             if notes:
                 md['alt_notes'] = notes
+            nest = _clean_alt_nest(m.get('alt_nest'), md.get('alts'))
+            if nest:
+                md['alt_nest'] = nest
         moves_data.append(md)
         board.push(mv)
 
@@ -2675,6 +2693,8 @@ def _save_line(req):
                 moves_data[i]['alts'] = list(m['alts'])
                 if m.get('alt_notes'):
                     moves_data[i]['alt_notes'] = dict(m['alt_notes'])
+                if m.get('alt_nest'):
+                    moves_data[i]['alt_nest'] = dict(m['alt_nest'])
 
     # Re-keying: l'identità (var_id) dipende da startFen+mosse. Collisione con ALTRA variante -> rifiuta.
     if new_id in data and new_id != old_id:
