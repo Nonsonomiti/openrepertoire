@@ -298,7 +298,8 @@ def test_export_dei_rami_uguale_a_prima_e_reimport(client, import_pgn, app, tmp_
         monkeypatch.setattr(app, 'PROGRESS_FILE', str(tmp_path / ('prog-%s.json' % tree)))
         assert import_pgn(text, course='X', tree=tree)['imported'] == 1
         [after] = app.load_data().values()
-        assert after['moves'] == before['moves']
+        # il testo dei rami (alt_pgn) non viaggia nell'export a righe "Altra opzione": tornano le mosse
+        assert after['moves'] == [{k: v for k, v in m.items() if k != 'alt_pgn'} for m in before['moves']]
 
 
 def test_export_ad_albero_porta_i_rami(client, import_pgn, app):
