@@ -31,7 +31,7 @@ function loadMoves(id) {
         let req = $.getJSON('/api/variation', { id: id }).then(function(full) {
             full.moves.forEach(function(m, i) {
                 m.text = reflowComment(stripCmds(m.comment)); m.shapes = commentShapes(m.comment);
-                m.note = [m.text, altsText(full.startFen, i, usefulAlts(full.moves, i, m.alts))].filter(Boolean).join('\n');   // cio' che si mostra
+                m.note = [m.text, altsText(full.startFen, i, usefulAlts(full.moves, i, m.alts, m.alt_notes), m.alt_notes)].filter(Boolean).join('\n');   // cio' che si mostra
             });
             v.moves = full.moves;
             return v;
@@ -267,7 +267,8 @@ function hasRealAnnotation(m) { return !!(m && m.text); }
 
 // Rami dell'autore: moves[i].alts = [[SAN...]] dalla posizione PRIMA della mossa i, mostrati come
 // nel PGN, uno per riga tra parentesi: "(5... Nf6 6. Nc3 Be7)". I SAN diventano cliccabili come
-// quelli dei commenti (il numero porta il contesto del bivio). Niente testo dentro le varianti.
+// quelli dei commenti (il numero porta il contesto del bivio). Il testo dentro un ramo e' solo
+// quello del PGN (moves[i].alt_notes), mai generato.
 // I PGN vanno a capo ogni ~80 caratteri anche a meta' frase (lo standard tratta quegli a capo come
 // spazi): un a capo che non chiude una frase, o seguito da minuscola, torna spazio. Le righe vuote
 // e gli a capo dopo . ! ? : restano.
@@ -280,25 +281,35 @@ function reflowComment(text) {
 }
 // Rami da mostrare come alternative: via i doppioni e quelli che ripetono la linea stessa
 // (gli export Chessable aprono "(6...Nf6 7.e5)" sulla mossa giocata solo per appenderci un commento).
-function usefulAlts(moves, i, alts) {
+// Un ramo cosi' resta se ha commenti suoi (moves[i].alt_notes): li' c'e' il seguito della frase.
+function usefulAlts(moves, i, alts, notes) {
     let seen = {};
     return (alts || []).filter(function(a) {
         if (!a || !a.length) return false;
         let key = a.join(' ');
         if (seen[key]) return false;
         seen[key] = true;
+        if (altNotes(notes, a).some(Boolean)) return true;
         return !a.every(function(san, j) { return moves[i + j] && moves[i + j].san === san; });
     });
 }
-function altsText(startFen, i, alts) {
+function altNotes(notes, a) {
+    let n = (notes && notes[a.join(' ')]) || [];
+    return n.map(function(t) { return reflowComment(stripCmds(t)); });
+}
+function altsText(startFen, i, alts, notes) {
     if (!alts || !alts.length) return '';
     let f = String(startFen || '').split(' ');
     let first = (Math.max(1, parseInt(f[5], 10) || 1) - 1) * 2 + (f[1] === 'b' ? 1 : 0) + i;   // semimossa del bivio
     return alts.map(function(a) {
-        return '(' + a.map(function(san, j) {
+        let txt = altNotes(notes, a), out = txt[0] ? [txt[0]] : [];
+        a.forEach(function(san, j) {
             let p = first + j, n = Math.floor(p / 2) + 1;
-            return p % 2 === 0 ? n + '. ' + san : (j === 0 ? n + '... ' + san : san);
-        }).join(' ') + ')';
+            let numbered = j === 0 || !!txt[j];   // dopo un commento il nero riprende col numero, come nel PGN
+            out.push(p % 2 === 0 ? n + '. ' + san : (numbered ? n + '... ' + san : san));
+            if (txt[j + 1]) out.push(txt[j + 1]);
+        });
+        return '(' + out.join(' ') + ')';
     }).join('\n');
 }
 
