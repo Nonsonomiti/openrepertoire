@@ -461,6 +461,35 @@ def _add_alts(m, alts):
     if new:
         m['alts'] = new
 
+# Commenti dell'autore DENTRO un ramo (Chessable: "...blocked that diagonal, (6...Nf6 {seguito} 7.e5 ...)"):
+# moves[i].alt_notes = {"Nf6 e5 Ng4": [prima della 1a mossa, dopo la 1a, dopo la 2a, ...]}, chiave = le
+# SAN del ramo in moves[i].alts. Testo del PGN, mai generato; assente se il ramo non ha commenti.
+def _alt_key(sans):
+    return ' '.join(sans)
+
+def _add_alt_notes(m, sans, notes):
+    notes = [(n or '').strip() for n in notes]
+    if not sans or not any(notes):
+        return
+    have = (m.get('alt_notes') or {}).get(_alt_key(sans))
+    if have:   # due rami con le stesse mosse (succede nei Chessable): i testi si sommano
+        notes = [a if (not b or b in a) else (b if not a else a + '\n' + b)
+                 for a, b in zip(have + [''] * (len(notes) - len(have)), notes)]
+    m.setdefault('alt_notes', {})[_alt_key(sans)] = notes
+
+def _clean_alt_notes(notes, alts, max_len=20000):
+    """alt_notes arrivati dal client: solo rami presenti in alts, solo testo."""
+    if not isinstance(notes, dict):
+        return {}
+    keys = {_alt_key(a): len(a) for a in alts or []}
+    out = {}
+    for k, v in notes.items():
+        if k in keys and isinstance(v, list):
+            v = [x[:max_len] if isinstance(x, str) else '' for x in v[:keys[k] + 1]]
+            if any(v):
+                out[k] = v
+    return out
+
 def _alts_from_comments(line):
     """Converte sul posto i rami scritti nei commenti di una linea; True se qualcosa e' cambiato."""
     moves = line.get('moves') or []
@@ -1021,7 +1050,7 @@ def _import_pgn_text(pgn_text, course_name, perspective, tree, course_override=N
 
 def _annotations(moves):
     """Commenti e rami dell'autore di una linea, per capire se una versione nuova li ha cambiati."""
-    return [(m.get('comment') or '', m.get('alts') or []) for m in (moves or [])]
+    return [(m.get('comment') or '', m.get('alts') or [], m.get('alt_notes') or {}) for m in (moves or [])]
 
 def _node_comment(node):
     """Commento dopo la mossa, compatibile python-chess 1.x (node.comment: str) e 2.x (node.comments: list)."""
@@ -1053,7 +1082,10 @@ def _main_line(game):
         main_node = node.variations[0]
         comment, alts = _split_alt_text(_node_comment(main_node), board)   # PGN esportati fino alla 1.1.5
         m = {"uci": main_node.move.uci(), "san": board.san(main_node.move), "comment": comment}
-        _add_alts(m, [_branch_sans(alt, board) for alt in node.variations[1:]] + alts)
+        branches = [(_branch_sans(alt, board), _branch_notes(alt)) for alt in node.variations[1:]]
+        _add_alts(m, [b for b, _ in branches] + alts)
+        for sans, notes in branches:
+            _add_alt_notes(m, sans, notes)
         moves_data.append(m)
         board.push(main_node.move)
         node = main_node
@@ -1067,6 +1099,14 @@ def _branch_sans(node, board):
         b.push(node.move)
         node = node.variations[0] if node.variations else None
     return sans
+
+def _branch_notes(node):
+    """I commenti del ramo che parte da node: [prima della 1a mossa, dopo ogni mossa...]."""
+    notes = [_node_starting_comment(node)]
+    while node is not None:
+        notes.append(_node_comment(node))
+        node = node.variations[0] if node.variations else None
+    return notes
 
 def _tree_lines(game):
     """Import ad albero (repertori propri: ChessBase/SCID/studi con rami): ogni foglia del PGN e' una
@@ -2596,6 +2636,9 @@ def _save_line(req):
         if isinstance(m, dict) and m.get('alts'):
             sent_alts.add(i)
             _add_alts(md, _clean_alts(m.get('alts'), board))
+            notes = _clean_alt_notes(m.get('alt_notes'), md.get('alts'))
+            if notes:
+                md['alt_notes'] = notes
         moves_data.append(md)
         board.push(mv)
 
@@ -2630,6 +2673,8 @@ def _save_line(req):
                 break
             if i not in sent_alts and m.get('alts'):
                 moves_data[i]['alts'] = list(m['alts'])
+                if m.get('alt_notes'):
+                    moves_data[i]['alt_notes'] = dict(m['alt_notes'])
 
     # Re-keying: l'identità (var_id) dipende da startFen+mosse. Collisione con ALTRA variante -> rifiuta.
     if new_id in data and new_id != old_id:
