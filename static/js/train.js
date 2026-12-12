@@ -30,8 +30,8 @@ function loadMoves(id) {
     if (!_movesReq[id]) {
         let req = $.getJSON('/api/variation', { id: id }).then(function(full) {
             full.moves.forEach(function(m, i) {
-                m.text = stripCmds(m.comment); m.shapes = commentShapes(m.comment);
-                m.note = [m.text, altsText(full.startFen, i, m.alts)].filter(Boolean).join('\n');   // cio' che si mostra
+                m.text = reflowComment(stripCmds(m.comment)); m.shapes = commentShapes(m.comment);
+                m.note = [m.text, altsText(full.startFen, i, usefulAlts(full.moves, i, m.alts))].filter(Boolean).join('\n');   // cio' che si mostra
             });
             v.moves = full.moves;
             return v;
@@ -268,6 +268,28 @@ function hasRealAnnotation(m) { return !!(m && m.text); }
 // Rami dell'autore: moves[i].alts = [[SAN...]] dalla posizione PRIMA della mossa i, mostrati come
 // nel PGN, uno per riga tra parentesi: "(5... Nf6 6. Nc3 Be7)". I SAN diventano cliccabili come
 // quelli dei commenti (il numero porta il contesto del bivio). Niente testo dentro le varianti.
+// I PGN vanno a capo ogni ~80 caratteri anche a meta' frase (lo standard tratta quegli a capo come
+// spazi): un a capo che non chiude una frase, o seguito da minuscola, torna spazio. Le righe vuote
+// e gli a capo dopo . ! ? : restano.
+function reflowComment(text) {
+    return String(text || '').replace(/\r\n?/g, '\n')
+        .replace(/([^\n])[ \t]*\n[ \t]*(?=[^\n])/g, function(all, prev, off, str) {
+            let next = str.charAt(off + all.length);
+            return (/[.!?:]/.test(prev) && !/[a-z]/.test(next)) ? prev + '\n' : prev + ' ';
+        });
+}
+// Rami da mostrare come alternative: via i doppioni e quelli che ripetono la linea stessa
+// (gli export Chessable aprono "(6...Nf6 7.e5)" sulla mossa giocata solo per appenderci un commento).
+function usefulAlts(moves, i, alts) {
+    let seen = {};
+    return (alts || []).filter(function(a) {
+        if (!a || !a.length) return false;
+        let key = a.join(' ');
+        if (seen[key]) return false;
+        seen[key] = true;
+        return !a.every(function(san, j) { return moves[i + j] && moves[i + j].san === san; });
+    });
+}
 function altsText(startFen, i, alts) {
     if (!alts || !alts.length) return '';
     let f = String(startFen || '').split(' ');
