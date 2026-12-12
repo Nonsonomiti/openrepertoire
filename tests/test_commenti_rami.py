@@ -43,3 +43,25 @@ def test_editor_conserva_i_commenti_dei_rami(client, import_pgn, app):
     client.post('/api/save_variation', json={'id': vid, 'course': 'C', 'title': v['title'],
                                              'perspective': 'black', 'moves': moves})
     assert _moves(app)[10]['alt_notes'] == {'Qe2': ['', 'nuovo']}
+
+
+# Rami dentro un ramo: "(20... Qf8 {.} 21. Be3 {, but then} (21. b4 ...) 21... Bxe3 ...)". Prima si
+# perdevano: la variante sembrava finire a meta' frase.
+NESTED = ('[Event "Sc"]\n\n'
+          '1. e4 e5 2. Nf3 {main} (2. Nc3 {prova} 2... Nf6 {, but then} (2... Nc6 {sotto} 3. Bc4) '
+          '({oppure} 2... Bc5 3. Na4) 3. f4 {fine}) 2... Nc6 *\n')
+
+
+def test_import_tiene_i_rami_annidati(client, import_pgn, app):
+    import_pgn(NESTED, course='C', perspective='black')
+    m = _moves(app)[2]   # 2. Nf3
+    assert m['alts'] == [['Nc3', 'Nf6', 'f4'], ['Nc3', 'Nc6', 'Bc4'], ['Nc3', 'Bc5', 'Na4']]
+    assert m['alt_notes']['Nc3 Nc6 Bc4'] == ['', '', 'sotto', '']
+    assert m['alt_notes']['Nc3 Bc5 Na4'] == ['', 'oppure', '', '']
+    assert m['alt_nest'] == {'Nc3 Nc6 Bc4': 'Nc3 Nf6 f4', 'Nc3 Bc5 Na4': 'Nc3 Nf6 f4'}
+    (vid, v), = app.load_data().items()   # l'editor li rimanda indietro: restano; un contenitore assente no
+    moves = [{'uci': x['uci'], 'comment': x['comment']} for x in v['moves']]
+    moves[2].update(alts=m['alts'], alt_notes=m['alt_notes'], alt_nest=dict(m['alt_nest'], x='Nc3 Nf6 f4'))
+    client.post('/api/save_variation', json={'id': vid, 'course': 'C', 'title': v['title'],
+                                             'perspective': 'black', 'moves': moves})
+    assert _moves(app)[2]['alt_nest'] == m['alt_nest']

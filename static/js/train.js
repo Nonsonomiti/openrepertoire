@@ -31,7 +31,7 @@ function loadMoves(id) {
         let req = $.getJSON('/api/variation', { id: id }).then(function(full) {
             full.moves.forEach(function(m, i) {
                 m.text = reflowComment(stripCmds(m.comment)); m.shapes = commentShapes(m.comment);
-                m.note = [m.text, altsText(full.startFen, i, usefulAlts(full.moves, i, m.alts, m.alt_notes), m.alt_notes)].filter(Boolean).join('\n');   // cio' che si mostra
+                m.note = [m.text, altsText(full.startFen, full.moves, i, m)].filter(Boolean).join('\n');   // cio' che si mostra
             });
             v.moves = full.moves;
             return v;
@@ -297,20 +297,52 @@ function altNotes(notes, a) {
     let n = (notes && notes[a.join(' ')]) || [];
     return n.map(function(t) { return reflowComment(stripCmds(t)); });
 }
-function altsText(startFen, i, alts, notes) {
-    if (!alts || !alts.length) return '';
+// Rami dentro un ramo (moves[i].alt_nest = {ramo interno: ramo che lo contiene}) si scrivono dentro,
+// subito dopo la mossa a cui fanno da alternativa, come nel PGN: "(20... Qf8 21. Be3 (21. b4 ...) 21... Bxe3)".
+// Un marcatore @@StartFEN@@ prima e dopo il ramo interno fa giocare le sue SAN dalla posizione giusta.
+function altsText(startFen, moves, i, m) {
+    let alts = usefulAlts(moves, i, m.alts, m.alt_notes), notes = m.alt_notes, nest = m.alt_nest || {};
+    if (!alts.length) return '';
     let f = String(startFen || '').split(' ');
     let first = (Math.max(1, parseInt(f[5], 10) || 1) - 1) * 2 + (f[1] === 'b' ? 1 : 0) + i;   // semimossa del bivio
-    return alts.map(function(a) {
-        let txt = altNotes(notes, a), out = txt[0] ? [txt[0]] : [];
-        a.forEach(function(san, j) {
-            let p = first + j, n = Math.floor(p / 2) + 1;
-            let numbered = j === 0 || !!txt[j];   // dopo un commento il nero riprende col numero, come nel PGN
-            out.push(p % 2 === 0 ? n + '. ' + san : (numbered ? n + '... ' + san : san));
-            if (txt[j + 1]) out.push(txt[j + 1]);
+    let keys = alts.map(function(a) { return a.join(' '); }), kids = {}, top = [];
+    alts.forEach(function(a, k) {   // un ramo interno il cui contenitore non si mostra resta fuori, intero
+        let pk = keys.indexOf(nest[keys[k]]);
+        if (pk >= 0 && pk < k) (kids[keys[pk]] = kids[keys[pk]] || []).push(a); else top.push(a);
+    });
+    let nested = Object.keys(kids).length;
+    let mark = function(fen) { return '@@StartFEN@@' + fen + '@@EndFEN@@'; };
+    // fen = posizione prima di a[from], solo se ci sono rami interni (serve per i marcatori)
+    function one(a, from, fen) {
+        let txt = altNotes(notes, a), out = txt[from] ? [txt[from]] : [], resume = false;
+        let inner = (kids[a.join(' ')] || []).map(function(c) {
+            let d = 0;
+            while (d < a.length && d < c.length && c[d] === a[d]) d++;
+            return { c: c, d: Math.min(Math.max(d, from + 1), a.length - 1) };   // d = la mossa a cui fa da alternativa
         });
-        return '(' + out.join(' ') + ')';
-    }).join('\n');
+        let g = null;
+        if (inner.length && fen) { g = new Chess(); if (!g.load(fen)) g = null; }
+        for (let j = from; j < a.length; j++) {
+            let p = first + j, n = Math.floor(p / 2) + 1;
+            let numbered = j === from || !!txt[j] || resume;   // dopo un commento o un ramo il nero riprende col numero, come nel PGN
+            out.push(p % 2 === 0 ? n + '. ' + a[j] : (numbered ? n + '... ' + a[j] : a[j]));
+            if (txt[j + 1]) out.push(txt[j + 1]);
+            let here = inner.filter(function(x) { return x.d === j; }), before = g && g.fen();
+            if (g && !g.move(a[j])) g = null;   // dati incoerenti: niente marcatori da qui
+            here.forEach(function(x) { out.push(mark(g ? before : '') + '(' + one(x.c, j, g && before) + ')'); });
+            if (here.length) out.push(mark(g ? g.fen() : ''));
+            resume = here.length > 0;
+        }
+        return out.join(' ');
+    }
+    let baseFen = '';
+    if (nested) {
+        let g = new Chess();
+        if (startFen) g.load(startFen);
+        for (let k = 0; k < i; k++) playUci(g, moves[k].uci);
+        baseFen = g.fen();
+    }
+    return top.map(function(a) { return (nested ? '@@StartFEN@@@@EndFEN@@' : '') + '(' + one(a, 0, baseFen) + ')'; }).join('\n');
 }
 
 // Ogni passo del training finisce riallineando chi puo' muovere (e il bottone suggerimento)
