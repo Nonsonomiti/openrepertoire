@@ -31,7 +31,8 @@ function loadMoves(id) {
         let req = $.getJSON('/api/variation', { id: id }).then(function(full) {
             full.moves.forEach(function(m, i) {
                 m.text = reflowComment(stripCmds(m.comment)); m.shapes = commentShapes(m.comment);
-                m.note = [m.text, altsText(full.startFen, full.moves, i, m)].filter(Boolean).join('\n');   // cio' che si mostra
+                let n = noteText(full.startFen, full.moves, i, m);
+                m.note = n.text; m.branchText = n.notes;   // cio' che si mostra
             });
             v.moves = full.moves;
             return v;
@@ -261,17 +262,11 @@ function checkUserTurn() {
     return turnAtIndex === userColor;
 }
 
-// Commento "vero" = testo dal PGN: m.text o il testo dentro i rami dell'autore (m.alt_notes; nei
-// Chessable spesso tutto il commento sta li': "6. Bc4 (6. Bc4 {is always a typical setup...})").
+// Commento "vero" = testo dal PGN: m.text o il testo dentro i rami dell'autore (nei Chessable spesso
+// tutto il commento sta li': "6. Bc4 (6. Bc4 {is always a typical setup...})").
 // I rami fatti di sole mosse NON contano: sulla mossa del computer il Learn non si ferma per loro.
-function hasRealAnnotation(m) {
-    return !!(m && (m.text || Object.keys(m.alt_notes || {}).some(function(k) { return m.alt_notes[k].some(function(t) { return stripCmds(t); }); })));
-}
+function hasRealAnnotation(m) { return !!(m && (m.text || m.branchText)); }
 
-// Rami dell'autore: moves[i].alts = [[SAN...]] dalla posizione PRIMA della mossa i, mostrati come
-// nel PGN, uno per riga tra parentesi: "(5... Nf6 6. Nc3 Be7)". I SAN diventano cliccabili come
-// quelli dei commenti (il numero porta il contesto del bivio). Il testo dentro un ramo e' solo
-// quello del PGN (moves[i].alt_notes), mai generato.
 // I PGN vanno a capo ogni ~80 caratteri anche a meta' frase (lo standard tratta quegli a capo come
 // spazi): un a capo che non chiude una frase, o seguito da minuscola, torna spazio. Le righe vuote
 // e gli a capo dopo . ! ? : restano.
@@ -282,70 +277,103 @@ function reflowComment(text) {
             return (/[.!?:]/.test(prev) && !/[a-z]/.test(next)) ? prev + '\n' : prev + ' ';
         });
 }
-// Rami da mostrare come alternative: via i doppioni e quelli che ripetono la linea stessa
-// (gli export Chessable aprono "(6...Nf6 7.e5)" sulla mossa giocata solo per appenderci un commento).
-// Un ramo cosi' resta se ha commenti suoi (moves[i].alt_notes): li' c'e' il seguito della frase.
-function usefulAlts(moves, i, alts, notes) {
-    let seen = {};
-    return (alts || []).filter(function(a) {
-        if (!a || !a.length) return false;
-        let key = a.join(' ');
-        if (seen[key]) return false;
-        seen[key] = true;
-        if (altNotes(notes, a).some(Boolean)) return true;
-        return !a.every(function(san, j) { return moves[i + j] && moves[i + j].san === san; });
-    });
-}
-function altNotes(notes, a) {
-    let n = (notes && notes[a.join(' ')]) || [];
-    return n.map(function(t) { return reflowComment(stripCmds(t)); });
-}
-// Rami dentro un ramo (moves[i].alt_nest = {ramo interno: ramo che lo contiene}) si scrivono dentro,
-// subito dopo la mossa a cui fanno da alternativa, come nel PGN: "(20... Qf8 21. Be3 (21. b4 ...) 21... Bxe3)".
-// Un marcatore @@StartFEN@@ prima e dopo il ramo interno fa giocare le sue SAN dalla posizione giusta.
-function altsText(startFen, moves, i, m) {
-    let alts = usefulAlts(moves, i, m.alts, m.alt_notes), notes = m.alt_notes, nest = m.alt_nest || {};
-    if (!alts.length) return '';
-    let f = String(startFen || '').split(' ');
-    let first = (Math.max(1, parseInt(f[5], 10) || 1) - 1) * 2 + (f[1] === 'b' ? 1 : 0) + i;   // semimossa del bivio
-    let keys = alts.map(function(a) { return a.join(' '); }), kids = {}, top = [];
-    alts.forEach(function(a, k) {   // un ramo interno il cui contenitore non si mostra resta fuori, intero
-        let pk = keys.indexOf(nest[keys[k]]);
-        if (pk >= 0 && pk < k) (kids[keys[pk]] = kids[keys[pk]] || []).push(a); else top.push(a);
-    });
-    let nested = Object.keys(kids).length;
-    let mark = function(fen) { return '@@StartFEN@@' + fen + '@@EndFEN@@'; };
-    // fen = posizione prima di a[from], solo se ci sono rami interni (serve per i marcatori)
-    function one(a, from, fen) {
-        let txt = altNotes(notes, a), out = txt[from] ? [txt[from]] : [], resume = false;
-        let inner = (kids[a.join(' ')] || []).map(function(c) {
-            let d = 0;
-            while (d < a.length && d < c.length && c[d] === a[d]) d++;
-            return { c: c, d: Math.min(Math.max(d, from + 1), a.length - 1) };   // d = la mossa a cui fa da alternativa
-        });
-        let g = null;
-        if (inner.length && fen) { g = new Chess(); if (!g.load(fen)) g = null; }
-        for (let j = from; j < a.length; j++) {
-            let p = first + j, n = Math.floor(p / 2) + 1;
-            let numbered = j === from || !!txt[j] || resume;   // dopo un commento o un ramo il nero riprende col numero, come nel PGN
-            out.push(p % 2 === 0 ? n + '. ' + a[j] : (numbered ? n + '... ' + a[j] : a[j]));
-            if (txt[j + 1]) out.push(txt[j + 1]);
-            let here = inner.filter(function(x) { return x.d === j; }), before = g && g.fen();
-            if (g && !g.move(a[j])) g = null;   // dati incoerenti: niente marcatori da qui
-            here.forEach(function(x) { out.push(mark(g ? before : '') + '(' + one(x.c, j, g && before) + ')'); });
-            if (here.length) out.push(mark(g ? g.fen() : ''));
-            resume = here.length > 0;
+
+// Commento della mossa + rami dell'autore. moves[i].alt_pgn (vedi app.py) = "( 6. Be3 ) ( { and } 6. Be2 {...} )":
+// commenti, mosse e rami annidati come stanno nel file, ogni ramo principale su una riga sua.
+// alt_prose = export chessable-to-pgn: li' ogni mossa citata nel testo del corso diventa un ramo, e il
+// testo dell'autore torna leggendo di fila, senza parentesi, ogni ramo fino in fondo e poi le sue
+// alternative, dall'ultima alla prima ("13. Kh1, we can develop with 13... Bb7 or 13... Nbd7. You might
+// also wonder, but what about 13. Qg3?"). Linee importate prima: solo moves[i].alts (le mosse dei rami).
+// Un ramo senza testo che ripete la linea stessa non si mostra (nei Chessable si apre per niente).
+// Davanti a ogni mossa e a ogni commento un @@StartFEN@@ fa giocare le SAN cliccate dalla posizione
+// giusta. -> { text, notes: c'e' testo nei rami }
+const NAG_SYMBOLS = { 1: '!', 2: '?', 3: '!!', 4: '??', 5: '!?', 6: '?!', 7: '□', 10: '=', 13: '∞', 14: '⩲', 15: '⩱',
+                      16: '±', 17: '∓', 18: '+−', 19: '−+', 146: 'N' };
+function noteText(startFen, moves, i, m) {
+    let prose = !!m.alt_prose, out = m.text || '';
+    let src = m.alt_prose || m.alt_pgn || (m.alts || []).map(function(a) { return '( ' + a.join(' ') + ' )'; }).join(' ');
+    if (!src) return { text: out, notes: false };
+
+    // 1) Il PGN diventa un albero. Ramo = [mossa...]; mossa = { san, fen prima e dopo (null = non si gioca),
+    //    pre/post: commenti prima e dopo, nags, vars: i rami alternativi a lei }. root = moves[i].
+    let g = new Chess();
+    if (startFen) g.load(startFen);
+    for (let k = 0; k < i; k++) playUci(g, moves[k].uci);
+    let root = { fen: g.fen(), pre: [], post: [], nags: [], vars: [] };
+    root.next = playUci(g, moves[i].uci) ? g.fen() : null;
+    let line = [root], stack = [], pre = [], after = false, notes = false;
+    (src.match(/\{[^}]*\}|\$\d+|[()]|[^\s(){}$]+/g) || []).forEach(function(tok) {
+        let last = line[line.length - 1];
+        if (tok === '(') {
+            if (!last) return;
+            let v = []; v.start = last.fen; v.tail = [];   // un ramo parte da dove partiva la mossa che sostituisce
+            last.vars.push(v); stack.push([line, pre]); line = v; pre = []; after = false;
+        } else if (tok === ')') {
+            if (!stack.length) return;
+            line.tail = pre; [line, pre] = stack.pop(); after = false;
+        } else if (tok[0] === '{') {
+            let t = reflowComment(stripCmds(tok.slice(1, -1)));
+            if (t) { notes = true; (after ? last.post : pre).push(t); }
+        } else if (tok[0] === '$') {
+            if (after) last.nags.push(parseInt(tok.slice(1), 10));
+        } else if (!/^(\d+\.*|\*|1-0|0-1|1\/2-1\/2)$/.test(tok)) {   // una mossa (i numeri si riscrivono)
+            let fen = last ? last.next : line.start, mv = null, next = null;
+            if (fen && tok === '--') {   // mossa nulla ("13... -- 14. Nh4": la minaccia): passa solo il tratto
+                let f = fen.split(' ');
+                if (f[1] === 'b') f[5] = String(parseInt(f[5], 10) + 1);
+                f[1] = f[1] === 'w' ? 'b' : 'w'; f[3] = '-';
+                mv = { san: '--' }; next = f.join(' ');
+            } else if (fen && g.load(fen) && (mv = g.move(tok))) next = g.fen();
+            line.push({ san: mv ? mv.san : tok, raw: tok, fen: mv ? fen : null, next: next,
+                        pre: pre, post: [], nags: [], vars: [] });
+            pre = []; after = true;
         }
-        return out.join(' ');
+    });
+    let trailing = stack.length ? [] : pre;   // testo dopo i rami, prima della mossa seguente
+
+    // 2) Il testo
+    let piece = out, mark = null;
+    function put(t, glue) {   // glue: niente spazio prima (punteggiatura che chiude, parentesi)
+        if (piece && !glue && !/[\s(]$/.test(piece)) out += ' ';
+        out += t; piece = t;
     }
-    let baseFen = '';
-    if (nested) {
-        let g = new Chess();
-        if (startFen) g.load(startFen);
-        for (let k = 0; k < i; k++) playUci(g, moves[k].uci);
-        baseFen = g.fen();
+    function at(fen) { if (fen !== mark) { out += '@@StartFEN@@' + (fen || '') + '@@EndFEN@@'; mark = fen; } }
+    function say(list, fen) { list.forEach(function(t) { at(fen); put(t, /^[,.;:!?)]/.test(t)); }); }
+    function move(it, numbered) {
+        say(it.pre, it.fen);
+        let label = it.san;
+        if (it.fen) {   // dopo un commento o un ramo il nero riprende col numero, come nel PGN
+            let f = it.fen.split(' ');
+            label = f[1] === 'w' ? f[5] + '. ' + it.san : (numbered || it.pre.length ? f[5] + '... ' + it.san : it.san);
+        }
+        at(it.fen); put(label);
+        it.nags.forEach(function(n) { if (NAG_SYMBOLS[n]) put(NAG_SYMBOLS[n], n <= 6); });
+        say(it.post, it.next);
     }
-    return top.map(function(a) { return (nested ? '@@StartFEN@@@@EndFEN@@' : '') + '(' + one(a, 0, baseFen) + ')'; }).join('\n');
+    function end(v) { return v.length ? v[v.length - 1].next : v.start; }
+    function asPgn(v) {   // come nel PGN: (mossa commento (alternativa) mossa ...)
+        put('(');
+        v.forEach(function(it, k) {
+            move(it, k === 0 || v[k - 1].post.length || v[k - 1].vars.length);
+            it.vars.forEach(asPgn);
+        });
+        say(v.tail, end(v));
+        put(')', true);
+    }
+    function asProse(v) {   // il ramo fino in fondo, poi le alternative dall'ultima alla prima
+        v.forEach(function(it, k) { move(it, k === 0 || v[k - 1].post.length); });
+        say(v.tail, end(v));
+        for (let k = v.length - 1; k >= 0; k--) v[k].vars.forEach(asProse);
+    }
+    function bare(v) { return !v.tail.length && v.every(function(it, j) { return !it.pre.length && !it.post.length && !it.vars.length && moves[i + j] && moves[i + j].san === it.raw; }); }
+    root.vars.forEach(function(v) {
+        if (prose) return asProse(v);
+        if (bare(v)) return;
+        if (piece) { out += '\n'; piece = '\n'; }
+        asPgn(v);
+    });
+    say(trailing, root.next);
+    return { text: out, notes: notes };
 }
 
 // Ogni passo del training finisce riallineando chi puo' muovere (e il bottone suggerimento)
