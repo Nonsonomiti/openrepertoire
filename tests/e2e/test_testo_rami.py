@@ -123,12 +123,17 @@ def test_ogni_commento_del_file_in_ordine(page, client, app, path):
             continue
         if g is None:
             break
-        moves = app._main_line(g) if not g.errors else None   # PGN scritto male: fuori prova
+        try:
+            moves = app._main_line(g)
+        except Exception:   # come all'import: si salta
+            continue
         if not moves:
             continue
         fen = g.headers.get('FEN') if (g.headers.get('SetUp') == '1' or 'FEN' in g.headers) else None
         vid = 'var_' + hashlib.md5(((fen or '') + ''.join(m['uci'] for m in moves)).encode()).hexdigest()[:10]
-        if vid in seen or vid not in notes:   # stesse mosse di una partita precedente: tiene la prima
+        # stesse mosse di una partita precedente: l'import tiene la prima. PGN scritto male: fuori prova
+        # (python-chess 2.x lo legge fino all'errore, e le sue mosse possono coprire quelle di una dopo)
+        if vid in seen or vid not in notes or g.errors:
             seen.add(vid)
             continue
         seen.add(vid)
