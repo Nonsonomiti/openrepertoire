@@ -5,7 +5,7 @@
 NESTED = ('[Event "Sc"]\n\n'
           '1. e4 e5 2. Nf3 {main} (2. Nc3 {prova} 2... Nf6 {, but then} (2... Nc6 {sotto} 3. Bc4 $1) '
           '({oppure} 2... Bc5 3. Na4) 3. f4 {fine}) (2. f4) {dopo i rami} 2... Nc6 (2... d6 3. d4 -- 4. dxe5) '
-          '(2... Nc6 {stesse mosse, altro testo}) {in fondo} *\n')
+          '(2... Nc6 {stesse mosse, altro testo}) {fra i rami} (2... Nf6) {in fondo} *\n')
 
 
 def _moves(app):
@@ -23,7 +23,7 @@ def test_import_tiene_i_rami_come_nel_pgn(client, import_pgn, app):
                                '( { oppure } 2... Bc5 3. Na4 ) 3. f4 { fine } ) ( 2. f4 ) { dopo i rami }')
     # due rami con le stesse mosse restano due; il testo in fondo alla partita resta dopo i rami
     assert m[3]['alt_pgn'] == ('( 2... d6 3. d4 -- 4. dxe5 ) ( 2... Nc6 { stesse mosse, altro testo } ) '
-                               '{ in fondo }')
+                               '( { fra i rami } 2... Nf6 ) { in fondo }')
     assert m[3]['comment'] == ''
     assert 'alt_prose' not in m[2] and 'alt_notes' not in m[2] and 'alt_nest' not in m[2]
 
@@ -74,7 +74,9 @@ def test_editor_conserva_il_testo_dei_rami(client, import_pgn, app):
 
 
 def test_un_pgn_rotto_non_blocca_l_import(client, import_pgn, app):
-    """Una partita scritta male in un modo che fa cadere python-chess si salta; le altre entrano."""
+    """Una partita scritta male in un modo che fa cadere python-chess 1.x si salta; le altre entrano.
+       (python-chess 2.x la legge fino all'errore.)"""
     res = import_pgn('[Event "Rotto"]\n\n1. e4 e5 2. Qxf7 ) ! *\n\n[Event "Buono"]\n\n1. d4 d5 *\n',
                      course='C', perspective='white')
-    assert res['imported'] == 1 and res['skipped'] == 1
+    assert res['imported'] + res['skipped'] == 2
+    assert 'Buono' in {v['title'] for v in app.load_data().values()}

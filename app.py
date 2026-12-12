@@ -472,7 +472,8 @@ ALT_TEXT_KEYS = ('alt_pgn', 'alt_prose')
 class _PgnOrder(chess.pgn.GameBuilder):
     """python-chess attacca un commento scritto dopo una variante chiusa ("13. Qb3 (13. Qc2 ...) {Qui mi
        piace} 13... Rb8") alla mossa prima delle varianti, cioe' prima di loro: qui resta dov'e', come
-       commento d'inizio della mossa che segue. Senza una mossa dopo torna al comportamento di python-chess."""
+       commento d'inizio della mossa che segue (o della variante che segue). In fondo a una variante va
+       all'ultima mossa della variante; in fondo alla partita in node.after_variations. python-chess 1.x."""
     _closed = False
 
     def _pending(self):
@@ -504,7 +505,7 @@ class _PgnOrder(chess.pgn.GameBuilder):
             super().visit_comment(comment)
 
     def result(self):
-        if self._pending():   # testo dopo le varianti dell'ultima mossa: resta dopo, in moves[-1].alt_pgn
+        if self._pending():
             try:
                 self.variation_stack[-1].after_variations = self.starting_comment
                 self.starting_comment = ''
@@ -512,6 +513,44 @@ class _PgnOrder(chess.pgn.GameBuilder):
                 pass
         self._flush()
         return super().result()
+
+if hasattr(chess.pgn, '_GameBuilderFrame'):
+    class _PgnOrder(chess.pgn.GameBuilder):   # noqa: F811 (stesse regole, python-chess 2.x: un frame per variante)
+        _closed = False
+
+        def begin_variation(self):
+            top = self.variation_stack[-1]
+            pending, self._closed = (top.starting_comments if self._closed else []), False
+            super().begin_variation()
+            if pending:   # testo fra due varianti: va in testa alla seconda
+                top.starting_comments, self.variation_stack[-1].starting_comments = [], pending
+
+        def end_variation(self):
+            top = self.variation_stack[-1]
+            if self._closed and top.starting_comments:
+                top.add_comments(top.starting_comments)
+                top.starting_comments = []
+            super().end_variation()
+            self._closed = True
+
+        def visit_move(self, board, move):
+            super().visit_move(board, move)
+            self._closed = False
+
+        def visit_comment(self, comment):
+            if self._closed:
+                top = self.variation_stack[-1]
+                top.starting_comments = [c for c in top.starting_comments + (
+                    comment if isinstance(comment, list) else [comment]) if c]
+            else:
+                super().visit_comment(comment)
+
+        def result(self):
+            top = self.variation_stack[-1]
+            if self._closed and top.starting_comments:
+                top.node.after_variations = '\n'.join(top.starting_comments)
+                top.starting_comments = []
+            return super().result()
 
 def _alt_pgn(variations, after=''):
     """Le varianti (nodi python-chess) come stanno nel PGN, piu' il testo che le segue."""
