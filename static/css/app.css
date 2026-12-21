@@ -391,6 +391,7 @@ h1#title { margin: 0; font-size: var(--fs-lg); font-weight: 600; line-height: 1.
 .san-link.is-past { color: var(--text-bright); }
 .san-link.is-future { color: var(--move-future); }
 .san-link.is-current { padding: 2px 7px; color: var(--btn-fg); background: var(--btn-bg); }
+.fen-link { font-weight: 500; border: 1px solid var(--border-strong); }
 .san-link.preview-active { padding: 1px 6px; color: var(--bg-main) !important; background: var(--accent-orange) !important; }
 /* durante l'anteprima di un'alternativa si smorza la mossa principale */
 #annotation-box.previewing #read-cur > .san-link { background: transparent !important; color: var(--text-bright) !important; }

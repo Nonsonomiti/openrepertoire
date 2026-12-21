@@ -98,7 +98,7 @@ The line then leaves the "to learn" list and comes back in **Review** when it's 
 - **Analyse on Lichess**: opens the position on the Lichess site.
 - **Pause**: takes the line out of review and moves on to the next one.
 
-**Reading a line.** Click a line in Repertoire to walk through it with its comments, without being tested. Use Space or the arrow keys. Moves in comments can be clicked to see them on the board; when a comment gives a starting position (courses exported from Chessable write it as a FEN), the moves after it start from there.
+**Reading a line.** Click a line in Repertoire to walk through it with its comments, without being tested. Use Space or the arrow keys. Moves in comments can be clicked to see them on the board; when a comment gives a starting position (courses exported from Chessable write it as a FEN), the moves after it start from there. A FEN written out in the text becomes the label "position, White/Black to move": click it to see the position, then click the moves that follow.
 
 **The list on the left.** In Learn, Review and reading, the list follows your groups, and the next line comes in the order you see: you study one group at a time. In Review the lines most overdue for their interval come first: courses and chapters are in order of urgency, and so are the lines inside each chapter. If you don't finish the list, the ones left are those that can wait.
 
