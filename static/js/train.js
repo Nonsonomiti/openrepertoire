@@ -338,7 +338,7 @@ function noteText(startFen, moves, i, m) {
         out += t; piece = t;
     }
     function at(fen) { if (fen !== mark) { out += '@@StartFEN@@' + (fen || '') + '@@EndFEN@@'; mark = fen; } }
-    function say(list, fen) { list.forEach(function(t) { at(fen); put(t, /^[,.;:!?)]/.test(t)); }); }
+    function say(list, fen) { list.forEach(function(t) { at(fen); put(t, /^[,.;:!?)]/.test(t)); if (RAW_FEN.test(t)) mark = undefined; }); }   // dopo un FEN scritto nel testo il marcatore va rimesso
     function move(it, numbered) {
         say(it.pre, it.fen);
         let label = it.san;
@@ -590,28 +590,43 @@ function evaluateUserMove(source, target) {
 }
 
 // --- NUOVO MOTORE PREVIEW INTELLIGENTE ---
+// FEN scritto come testo nel commento ("...dopo r1bqkbnr/.../RNBQKB1R w KQkq - 1 5 5.Nc3 Bg7"): contatori facoltativi
+const RAW_FEN = /\b[1-8pnbrqkPNBRQK]{1,8}(?:\/[1-8pnbrqkPNBRQK]{1,8}){7} [wb] (?:[KQkq]{1,4}|-) (?:[a-h][36]|-)(?: \d+ \d+)?/;
 function parseCommentMoves(comment, baseMoveIndex) {
     // Marcatori degli export Chessable: parentesi vere, titoli e link come testo. @@StartFEN@@ fissa
     // la posizione da cui partono le mosse scritte dopo, fino al FEN successivo o alla fine.
+    // Un FEN scritto nel testo fa lo stesso e diventa un'etichetta cliccabile (@@RawFEN@@).
     comment = comment.replace(/@@StartBracket@@/g, '(').replace(/@@EndBracket@@/g, ')').replace(/@@(?:Link|Header)(?:Start|End)@@/g, '');
-    let parts = comment.split(/@@StartFEN@@(.*?)@@EndFEN@@/);   // testo, fen, testo, fen, testo...
-    return parts.map(function(t, i) {
-        if (i % 2) return '';
+    comment = comment.replace(new RegExp(RAW_FEN.source, 'g'), function(f, at, all) {
+        if (all.slice(Math.max(0, at - 12), at) === '@@StartFEN@@') return f;   // gia' un marcatore
+        if (f.split(' ').length === 4) f += ' 0 1';
+        return '@@RawFEN@@' + f + '@@EndFEN@@';
+    });
+    let parts = comment.split(/@@(Start|Raw)FEN@@(.*?)@@EndFEN@@/);   // testo, tipo, fen, testo, tipo, fen, testo...
+    let out = '';
+    for (let i = 0; i < parts.length; i += 3) {
         let fen = i ? parts[i - 1].trim() : '';
-        return linkSans(t, baseMoveIndex, /^[1-8pnbrqkPNBRQK\/]+ [wb] [KQkq-]+ [a-h1-8-]+ \d+ \d+$/.test(fen) ? fen : '');
-    }).join('');
+        if (!/^[1-8pnbrqkPNBRQK\/]+ [wb] [KQkq-]+ [a-h1-8-]+ \d+ \d+$/.test(fen)) fen = '';
+        if (fen && parts[i - 2] === 'Raw') {
+            out += '<span class="san-link fen-link" onclick="previewFen(\'' + fen + '\', event)" title="' + fen + '">' +
+                   tr("posizione") + ', ' + (fen.split(' ')[1] === 'w' ? tr("muove il Bianco") : tr("muove il Nero")) + '</span>';
+        }
+        out += linkSans(parts[i], baseMoveIndex, fen);
+    }
+    return out;
 }
 function linkSans(comment, baseMoveIndex, fen) {
     comment = escHtml(comment);   // neutralizza l'HTML del PGN; i SAN restano ASCII -> il match sotto regge
-    let ctx = fen ? ", '" + fen + "'" : '';   // il FEN ha solo lettere, cifre, / e - : sicuro nell'onclick
+    let ctx = fen ? ", '" + fen + "'" : '';
+    let dfen = fen ? ' data-fen="' + fen + '"' : '';   // il FEN ha solo lettere, cifre, / e - : sicuro nell'onclick
     var SAN = "[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[KQRBN])?[+#]?|O-O(?:-O)?";
     var re = new RegExp("(\\d+)(\\.{1,3})\\s*(" + SAN + ")|\\b(" + SAN + ")\\b", "g");
     return comment.replace(re, function(m, num, dots, san1, san2) {
         if (san1) {   // mossa con numero (es. "3." bianco, "3..." nero): porta il contesto del bivio
             var side = (dots.length === 1) ? 'w' : 'b';
-            return num + dots + ' <span class="san-link" onclick="previewMove(\'' + san1 + '\', event, ' + baseMoveIndex + ', ' + num + ', \'' + side + '\'' + ctx + (')" title="' + tr("Clicca per visualizzare") + '">') + san1 + '</span>';
+            return num + dots + ' <span class="san-link"' + dfen + ' onclick="previewMove(\'' + san1 + '\', event, ' + baseMoveIndex + ', ' + num + ', \'' + side + '\'' + ctx + (')" title="' + tr("Clicca per visualizzare") + '">') + san1 + '</span>';
         }
-        return '<span class="san-link" onclick="previewMove(\'' + san2 + '\', event, ' + baseMoveIndex + ', null, null' + ctx + (')" title="' + tr("Clicca per visualizzare") + '">') + san2 + '</span>';
+        return '<span class="san-link"' + dfen + ' onclick="previewMove(\'' + san2 + '\', event, ' + baseMoveIndex + ', null, null' + ctx + (')" title="' + tr("Clicca per visualizzare") + '">') + san2 + '</span>';
     });
 }
 
@@ -623,8 +638,14 @@ function previewMove(san, event, baseMoveIndex, moveNum, moveSide, fen) {
         let fresh = !isPreviewing || _previewFen !== fen || (moveNum != null && parseInt(moveNum) === parseInt(f[5]) && moveSide === f[1]);
         if (!fresh) move = previewGame.move(san);
         if (!move && previewGame.load(fen)) move = previewGame.move(san);
+        if (!move && event && event.currentTarget && previewGame.load(fen)) {   // es. "Bg7" cliccata per prima: si giocano le mosse scritte prima
+            let el = event.currentTarget, links = $(el).parent().find('.san-link[data-fen="' + fen + '"]').toArray();
+            for (let k = 0; k < links.length && links[k] !== el; k++) previewGame.move(links[k].textContent.trim());
+            move = previewGame.move(san);
+        }
         _previewFen = fen;
-        return showPreview(move, san, event);
+        if (move) return showPreview(move, san, event);
+        // non si gioca da quel FEN (es. "2...g6" citata dopo): si prova dalla linea, senza concatenare
     }
     let cont = isPreviewing && !_previewFen;   // dopo un'anteprima da FEN non si concatena: si riparte dalla linea
     _previewFen = null;
@@ -649,13 +670,19 @@ function previewMove(san, event, baseMoveIndex, moveNum, moveSide, fen) {
     }
     showPreview(move, san, event);
 }
+function previewFen(fen, event) {   // clic sul FEN scritto nel commento: la posizione, senza mossa
+    if (event) event.stopPropagation();
+    if (!previewGame.load(fen)) return;
+    _previewFen = fen;
+    showPreview({ from: '', to: '' }, '', event);
+}
 function showPreview(move, san, event) {
     if (move) {
         isPreviewing = true;
         cgMovable(board, game, null);
         board.setAutoShapes([]);
-        cgPosition(board, previewGame, move.from + move.to);   // l'alternativa scorre sulla board
-        playMoveSound(move);
+        cgPosition(board, previewGame, move.from ? move.from + move.to : null);   // l'alternativa scorre sulla board
+        if (move.from) playMoveSound(move);
         // Marca il SAN cliccato e smorza l'evidenziazione della mossa principale
         $('.san-link').removeClass('preview-active');
         if (event && event.currentTarget) $(event.currentTarget).addClass('preview-active');
