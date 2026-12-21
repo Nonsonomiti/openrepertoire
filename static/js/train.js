@@ -2,21 +2,28 @@
 // Apertura delle varianti, modalita' lettura, Impara/Consolida/Ripassa (fasi, errori, riepilogo,
 // valutazione), anteprima delle mosse secondarie e scorciatoie da tastiera. Usa la base di core.js.
 
-// Centra la variante attiva nella sidebar di sessione (scrolla solo la sidebar, non la pagina)
+// Porta in vista la variante attiva nella sidebar di sessione con lo scroll minimo (solo la sidebar).
+// Una variante puo' stare in piu' gruppi: si usa la copia gia' visibile (quella cliccata), altrimenti
+// quella con meno contenitori chiusi. Gruppi/corsi/capitoli aperti qui per mostrarla non si salvano
+// e si richiudono quando la linea attiva va altrove (restano aperti solo quelli aperti a mano).
+let _autoOpen = [];
 function scrollActiveVarIntoView() {
     let sb = document.getElementById('train-sidebar');
     if (!sb || sb.offsetParent === null || !currentVariation) return;
     fillLazyFor('session-list', currentVariation.id);
-    let el = sb.querySelector(`.var-container[data-var-id="${currentVariation.id}"]`);
-    if (!el) return;
-    // Espande capitolo/corso della variante attiva se chiusi (così resta visibile durante la sessione)
-    let cont = el.closest('.chapter-content, .course-content');
-    while (cont) {
-        if (cont.style.display === 'none') { cont.style.display = 'block'; if (cont.id) expandedCourses[cont.id] = true; }
-        cont = cont.parentElement ? cont.parentElement.closest('.chapter-content, .course-content') : null;
+    let els = Array.from(sb.querySelectorAll(`.var-container[data-var-id="${currentVariation.id}"]`));
+    if (!els.length) return;
+    let el = els.find(function(e) { return e.offsetParent !== null; });
+    _autoOpen.forEach(function(id) { let c = document.getElementById(id); if (c && expandedCourses[id] !== true) c.style.display = 'none'; });
+    _autoOpen = [];
+    let closed = function(e) { let n = 0; for (let c = e.parentElement; c && c !== sb; c = c.parentElement) if (c.style.display === 'none') n++; return n; };
+    if (!el) el = els.reduce(function(b, e) { return closed(e) < closed(b) ? e : b; });
+    for (let c = el.parentElement; c && c !== sb; c = c.parentElement) {
+        if (c.style.display === 'none') { c.style.display = 'block'; if (c.id) _autoOpen.push(c.id); }
     }
     let sr = sb.getBoundingClientRect(), er = el.getBoundingClientRect();
-    sb.scrollTop += (er.top - sr.top) - (sb.clientHeight - el.offsetHeight) / 2;
+    if (er.top < sr.top) sb.scrollTop += er.top - sr.top;
+    else if (er.bottom > sr.bottom) sb.scrollTop += er.bottom - sr.bottom;
 }
 
 // --- APERTURA VARIANTI: mosse e commenti arrivano a richiesta ---

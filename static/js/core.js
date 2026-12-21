@@ -948,7 +948,8 @@ function renderList(dataArray, listId, mode) {
         let courseSide = sides.size === 1 ? [...sides][0] : null;
         let safeCourse = key.replace(/[^a-zA-Z0-9]/g, '_') + '_' + listId;
         let cExpanded = expandedCourses[safeCourse];
-        if (cExpanded === undefined) cExpanded = !isRep;
+        // Sidebar di Repertorio/Impara (tutto il repertorio): corsi chiusi, si apre solo quello della linea attiva
+        if (cExpanded === undefined) cExpanded = isSession && (mode === 'course' || mode === 'review');
         cExpanded = cExpanded || eager;
 
         let learnBtn = isRep ? `<button class="btn-delete" onclick="learnCourse('${esc(course)}', event)" title="${tr("Impara questo corso")}" aria-label="${tr("Impara il corso")} ${escHtml(course)}"><i class="ico i-play"></i></button>` : '';
@@ -993,8 +994,8 @@ function renderList(dataArray, listId, mode) {
             if (!showChapters) return rows(chapters[chap]);
             let safeChap = (key + '__' + chap).replace(/[^a-zA-Z0-9]/g, '_') + '_' + listId;   // lo stesso capitolo puo' stare in piu' gruppi
             let chExpanded = expandedCourses[safeChap];
-            // Capitoli chiusi di default; aperto solo quello della variante attiva
-            if (chExpanded === undefined) chExpanded = !!(currentVariation && (currentVariation.course || 'Varie') === course && (currentVariation.chapter || 'Generale') === chap);
+            // Capitoli chiusi di default; aperto solo quello della variante attiva (nella sidebar lo apre scrollActiveVarIntoView)
+            if (chExpanded === undefined) chExpanded = !isSession && !!(currentVariation && (currentVariation.course || 'Varie') === course && (currentVariation.chapter || 'Generale') === chap);
             chExpanded = chExpanded || eager;
             let addBtn = isRep ? `<button class="btn-delete" onclick="newVariationIn('${esc(course)}', '${esc(chap)}', event)" title="${tr("Aggiungi una variante a questo capitolo")}" aria-label="${tr("Aggiungi una variante al capitolo")} ${escHtml(chap)}"><i class="ico i-plus"></i></button>` : '';
             let editBtn = isRep ? `<button class="btn-delete" onclick="renameChapter('${esc(course)}', '${esc(chap)}', event)" title="${tr("Rinomina capitolo")}" aria-label="${tr("Rinomina il capitolo")} ${escHtml(chap)}"><i class="ico i-edit"></i></button>` : '';
@@ -1008,7 +1009,7 @@ function renderList(dataArray, listId, mode) {
         out.push(`<div id="${safeCourse}" class="course-content" style="display: ${cExpanded ? 'block' : 'none'};">${cExpanded ? inner() : lazyBox(safeCourse, inner, all)}</div>`);
         courseHtml[key] = out.splice(start).join('');
     }
-    let html = treeMode ? groupTreeHtml(grouped, courseHtml, listId, isRep, keyOrder)
+    let html = treeMode ? groupTreeHtml(grouped, courseHtml, listId, isRep, keyOrder, isSession && (mode === 'read' || mode === 'repertoire'))
                                             : Object.keys(grouped).map(function(c) { return courseHtml[c]; }).join('');
     list.innerHTML = html || ('<p class="empty-msg">' + tr("Nessuna variante presente.") + '</p>');
     // Sidebar coi gruppi: la lista della sessione prende l'ordine dell'albero, cosi' "prossima
@@ -1024,7 +1025,7 @@ function renderList(dataArray, listId, mode) {
 
 // Repertorio coi gruppi: gruppi e sottogruppi sopra i loro corsi e capitoli, poi i corsi fuori dai gruppi.
 // Un gruppo vuoto si vede (appena creato va riempito), tranne mentre filtri per testo.
-function groupTreeHtml(grouped, courseHtml, listId, tools, order) {   // tools: pulsanti e gruppi vuoti (solo Repertorio); order: chiavi nell'ordine scritto
+function groupTreeHtml(grouped, courseHtml, listId, tools, order, closedDefault) {   // tools: pulsanti e gruppi vuoti (solo Repertorio); order: chiavi nell'ordine scritto
     let put = function(c) { order.push(c); return courseHtml[c]; };
     let filtering = !tools || !!($('#rep-filter').val() || '').trim();
     let courses = Object.keys(grouped), byGroup = {};
@@ -1037,7 +1038,8 @@ function groupTreeHtml(grouped, courseHtml, listId, tools, order) {   // tools: 
         courses.forEach(function(c) { if (underGroup(keyGroup(c), p)) for (let ch in grouped[c]) grouped[c][ch].forEach(function(v) { if (!seen[v.id]) { seen[v.id] = 1; vs.push(v); } }); });
         if (filtering && !vs.length) return '';
         let safe = 'grp_' + p.replace(/[^a-zA-Z0-9]/g, '_') + '_' + listId;
-        let open = expandedCourses[safe] !== false;   // i gruppi partono aperti
+        let open = expandedCourses[safe];   // i gruppi partono aperti, tranne nella sidebar di Repertorio/Impara
+        if (open === undefined) open = !closedDefault;
         let btn = function(fn, ico, label) { return `<button class="btn-delete" onclick="${fn}('${esc(p)}', event)" title="${label}" aria-label="${label}: ${escHtml(groupName(p))}"><i class="ico ${ico}"></i></button>`; };
         let kids = shown.filter(function(x) { return groupParent(x) === p; });
         return `<div class="group-header" role="button" tabindex="0" onclick="toggleCourse('${safe}')"><span><i class="ico i-folder"></i>${escHtml(groupName(p))}<span class="row-meta">${!tools ? vs.length : vs.length ? countMeta(vs) : tr("vuoto")}</span></span>`
