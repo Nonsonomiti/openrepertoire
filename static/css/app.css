@@ -842,3 +842,12 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(255,
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
 }
+
+/* ===== PAGINA DELL'AGGIORNAMENTO (templates/aggiornamento.html) ===== */
+.update-page { display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; }
+.update-page main { box-sizing: border-box; width: min(420px, 100vw); padding: 24px; }
+.update-page h1 { margin: 0 0 8px; font-size: var(--fs-xl); font-weight: 600; color: var(--text-bright); }
+.update-page p { margin: 0 0 16px; font-size: var(--fs-base); line-height: 1.5; color: var(--text-main); }
+.update-page a { color: var(--accent); }
+.update-page progress { display: block; width: 100%; height: 6px; margin-bottom: 8px; accent-color: var(--accent); }
+.update-page #step { font-size: var(--fs-sm); color: var(--text-dim); }

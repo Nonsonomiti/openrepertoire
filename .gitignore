@@ -2,6 +2,7 @@
 repertoire.json
 repertoire.json.bak
 repertoire.json.tmp
+progress.json*
 # area Personale (partite, avversari, finali) e impostazioni (PIN del telefono)
 personal.json*
 # partite scaricate e avversari (prima stavano in personal.json)

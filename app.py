@@ -9,6 +9,7 @@ import random
 import re
 import hashlib
 import mimetypes
+import platform
 import hmac
 import secrets
 import shutil
@@ -16,10 +17,14 @@ import socket
 import ssl
 import subprocess
 import sys
+import tarfile
+import tempfile
 import threading
 import time
+import traceback
 import webbrowser
 import functools
+import zipfile
 import http.client
 import urllib.request
 import urllib.parse
@@ -135,6 +140,15 @@ MSG_EN = {
     "Esiste già una variante con questa identica sequenza di mosse, nel corso «%s».": "A line with this exact move sequence already exists, in the course “%s”.",
     "Elemento non trovato nel cestino.": "Item not found in the bin.",
     "File troppo grande: il limite è %d MB.": "File too large: the limit is %d MB.",
+    "Aggiornamento in corso": "Updating",
+    "Passo alla versione %s. Alla fine l'app si apre da sola.": "Moving to version %s. The app opens by itself when it's done.",
+    "Scarico": "Downloading",
+    "Installo e riavvio": "Installing and restarting",
+    "Ci sta mettendo troppo. Riapri openrepertoire: i tuoi dati sono al sicuro.": "This is taking too long. Open openrepertoire again: your data is safe.",
+    "C'è la versione %s": "Version %s is available",
+    "L'app non può aggiornarsi da sola nella cartella in cui si trova. Chiudila, spostala in un'altra cartella (su Mac in Applicazioni) e riaprila, oppure scarica la versione nuova a mano.": "The app can't update itself in the folder it's in. Quit it, move it to another folder (Applications on a Mac) and open it again, or download the new version yourself.",
+    "Continua": "Continue",
+    "Scarica la versione nuova": "Download the new version",
 }
 
 def tr(s):
@@ -4712,7 +4726,7 @@ def lan_start(port):
         try:
             from werkzeug.serving import make_server
             srv = make_server(ip, int(port), app, threaded=True)
-        except OSError as e:
+        except (OSError, SystemExit) as e:   # porta occupata: werkzeug fa sys.exit, l'app non deve chiudersi
             _lan['error'] = str(e)[:120]
             return False
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -4745,7 +4759,7 @@ def api_lan():
 # ----- Servizio: c'e' gia' un'istanza? chiudi l'app, apri la cartella dei dati -----
 @app.route('/api/ping')
 def api_ping():
-    return jsonify({'app': 'openrepertoire', 'version': __version__})
+    return jsonify({'app': 'openrepertoire', 'version': __version__, 'frozen': bool(FROZEN)})
 
 @app.route('/api/quit', methods=['POST'])
 def api_quit():
@@ -4773,16 +4787,409 @@ def api_data_dir():
     folder, names = list_backups()
     return jsonify({'success': True, 'path': DATA_DIR, 'backups': names, 'backup_dir': folder, 'keep': BACKUP_KEEP})
 
-def _ours_on(port):
-    """Su quella porta risponde gia' openrepertoire? (app aperta due volte: basta il browser)"""
+# ===== Aggiornamento automatico (solo l'app impacchettata) =====
+# A ogni apertura: c'e' una release piu' nuova su GitHub? Si scarica, si controlla (SHA-256 dato da GitHub),
+# si prova su una COPIA dei dati (--prova) e solo allora si scambia con l'app; poi parte la versione nuova.
+# Se non risponde entro UPDATE_BOOT secondi torna al suo posto quella di prima, coi dati di prima.
+# Il browser intanto sta su /aggiornamento. Senza rete, o a download lento, si entra nell'app e basta: quello
+# che e' stato scaricato si installa all'apertura dopo. A lavoro iniziato l'app non si riavvia mai da sola.
+# La prova di tutto il giro, coi pacchetti veri: packaging/prova_pacchetto.py (gira in CI sui 4 sistemi).
+UPDATE_PAGE = 'https://github.com/Nonsonomiti/openrepertoire/releases'
+UPDATE_API = 'https://api.github.com/repos/Nonsonomiti/openrepertoire/releases/latest'
+UPDATE_TEST_URL = os.environ.get('OPENREP_UPDATE_URL')   # solo per la prova: una release finta in locale
+UPDATE_CHECK = 3      # s: quanto si aspetta la risposta di GitHub prima di aprire il browser
+UPDATE_WAIT = 60      # s: oltre, si entra nell'app e il download finisce in sottofondo
+UPDATE_BOOT = 90      # s: tempo alla versione nuova per rispondere
+UPDATE_TRIES = 3      # una versione che non parte si riprova al massimo cosi' tante volte
+UPDATE_DIR = os.path.join(DATA_DIR, 'aggiornamento')
+UPDATE_DATA = ('repertoire.json', 'progress.json', 'personal.json', 'games.json', 'settings.json', 'trash.json')
+_upd = {'state': 'idle', 'version': None, 'done': 0, 'size': 0, 'later': False, 'swap': None, 'thread': None}
+_upd_lock = threading.Lock()
+_main_srv = [None]
+
+class _CannotReplace(Exception):
+    """La cartella dell'app non si puo' scrivere (o su Mac l'app gira da una copia di sola lettura)."""
+
+def _ver(s):
+    m = re.match(r'v?(\d+)\.(\d+)\.(\d+)$', str(s or ''))
+    return tuple(int(x) for x in m.groups()) if m else None
+
+def _update_asset():
+    if sys.platform == 'darwin':
+        return 'OpenRepertoire-macOS-%s.zip' % ('AppleSilicon' if platform.machine() == 'arm64' else 'Intel')
+    return 'OpenRepertoire-Windows.zip' if os.name == 'nt' else 'OpenRepertoire-Linux.tar.gz'
+
+def _pick_update(rel):
+    """Dal JSON della release -> {version, url, size, sha} se e' piu' nuova di questa e ha il pacchetto
+       per questo sistema con la sua impronta; altrimenti None."""
+    v = _ver(rel.get('tag_name'))
+    if not v or v <= _ver(__version__) or rel.get('draft') or rel.get('prerelease'):
+        return None
+    for a in rel.get('assets') or []:
+        url, digest = str(a.get('browser_download_url')), str(a.get('digest'))
+        if (a.get('name') == _update_asset() and re.match(r'sha256:[0-9a-f]{64}$', digest)
+                and (UPDATE_TEST_URL or url.startswith(UPDATE_PAGE + '/download/'))):
+            return {'version': '%d.%d.%d' % v, 'url': url, 'size': int(a['size']), 'sha': digest[7:]}
+    return None
+
+def _update_notes(**kw):
+    """Cosa e' andato storto e con che versione (aggiornamento/stato.json); con argomenti, lo riscrive."""
+    path = os.path.join(UPDATE_DIR, 'stato.json')
+    n = _read_json(path)
+    n = n if isinstance(n, dict) else {}
+    if kw:
+        n.update(kw)
+        os.makedirs(UPDATE_DIR, exist_ok=True)
+        with open(path + '.tmp', 'w') as f:
+            json.dump(n, f)
+        os.replace(path + '.tmp', path)
+    return n
+
+def _update_failed(version, why):
+    print('[openrepertoire] aggiornamento a %s non riuscito: %s' % (version, why))
+    n = _update_notes()
+    _update_notes(failed=version, fails=(n.get('fails', 0) if n.get('failed') == version else 0) + 1)
+
+def _app_target():
+    """Quello che si sostituisce: OpenRepertoire.app su Mac, l'eseguibile altrove."""
+    exe = os.path.realpath(sys.executable)
+    if sys.platform != 'darwin':
+        return exe
+    app_dir = os.path.dirname(os.path.dirname(os.path.dirname(exe)))
+    # AppTranslocation: app scaricata e mai spostata, macOS la fa girare da una copia di sola lettura
+    if not app_dir.endswith('.app') or '/AppTranslocation/' in app_dir:
+        raise _CannotReplace(app_dir)
+    return app_dir
+
+def _stage_dir(target):
+    # Accanto all'app: stesso disco, cosi' lo scambio e' un rename e non una copia che puo' restare a meta'
+    return os.path.join(os.path.dirname(target), '.openrepertoire-aggiornamento')
+
+def _sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+def _download_update(u):
+    """Scarica il pacchetto in aggiornamento/ (se c'e' gia' ed e' buono, non lo riscarica)."""
+    os.makedirs(UPDATE_DIR, exist_ok=True)
+    path = os.path.join(UPDATE_DIR, u['version'] + '-' + _update_asset())
+    for f in os.listdir(UPDATE_DIR):   # versioni vecchie e download interrotti
+        if f != 'stato.json' and os.path.join(UPDATE_DIR, f) != path:
+            _rmtree(os.path.join(UPDATE_DIR, f))
+    if os.path.exists(path) and _sha256(path) == u['sha']:
+        return path
+    t0 = time.time()
+    with http_get(u['url'], timeout=30) as r, open(path + '.part', 'wb') as f:
+        while True:
+            chunk = r.read(1 << 16)
+            if not chunk:
+                break
+            f.write(chunk)
+            _upd['done'] += len(chunk)
+            if _upd['done'] > u['size']:
+                raise OSError('pacchetto piu\' grande del previsto')
+            if time.time() - t0 > UPDATE_WAIT:
+                _upd['later'] = True
+    if _sha256(path + '.part') != u['sha']:
+        raise OSError('impronta del pacchetto sbagliata')
+    os.replace(path + '.part', path)
+    return path
+
+def _rmtree(path):
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+def _child_env(**kw):
+    """Ambiente per avviare un'altra copia dell'app: senza RESET, PyInstaller la crederebbe un processo
+       figlio di questa e le farebbe usare i file temporanei di questa."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith('_PYI_')}
+    env.update(PYINSTALLER_RESET_ENVIRONMENT='1', **kw)
+    return env
+
+def _spawn(exe, args=(), **env):
+    kw = {'creationflags': 0x00000208} if os.name == 'nt' else {'start_new_session': True}   # DETACHED | NEW_GROUP
+    return subprocess.Popen([exe] + list(args), env=_child_env(**env), cwd=DATA_DIR, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
+
+def _kill(proc):
+    """Chiude il processo e i suoi figli (Windows e Linux: l'eseguibile unico ne fa partire un secondo)."""
+    try:
+        if os.name == 'nt':
+            subprocess.run(['taskkill', '/T', '/F', '/PID', str(proc.pid)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
+        else:
+            os.killpg(proc.pid, 9)
+        proc.wait(10)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+def _exe_of(target):
+    if sys.platform == 'darwin':
+        return os.path.join(target, 'Contents', 'MacOS', 'OpenRepertoire')
+    return target
+
+def _unpack_update(archive, stage):
+    """Estrae l'app nuova in stage; ritorna il suo percorso."""
+    if sys.platform == 'darwin':   # ditto conserva link, permessi e firma
+        subprocess.run(['/usr/bin/ditto', '-x', '-k', archive, stage], check=True, timeout=120,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return os.path.join(stage, 'OpenRepertoire.app')
+    name = 'OpenRepertoire.exe' if os.name == 'nt' else 'OpenRepertoire'
+    new = os.path.join(stage, name)
+    with (zipfile.ZipFile(archive) if os.name == 'nt' else tarfile.open(archive)) as z:
+        with (z.open(name) if os.name == 'nt' else z.extractfile(name)) as src, open(new, 'wb') as dst:
+            shutil.copyfileobj(src, dst)
+    os.chmod(new, 0o755)
+    return new
+
+def _try_new(new):
+    """La versione nuova parte, su questo computer e con una copia di questi dati?"""
+    tmp = tempfile.mkdtemp(prefix='prova-', dir=UPDATE_DIR)
+    try:
+        with _games_lock, _data_lock:
+            _copy_data(DATA_DIR, tmp)
+        proc = _spawn(_exe_of(new), ['--prova'], OPENREP_DATA_DIR=tmp)
+        try:
+            code = proc.wait(120)
+        except subprocess.TimeoutExpired:
+            _kill(proc)
+            code = 'tempo scaduto'
+        if code != 0:
+            log = os.path.join(tmp, 'openrepertoire.log')
+            if os.path.exists(log):
+                with open(log, encoding='utf-8', errors='replace') as f:
+                    print(f.read()[-2000:])
+            raise RuntimeError('la prova della versione nuova non passa (%s)' % code)
+    finally:
+        _rmtree(tmp)
+
+def _copy_data(src, dst):
+    os.makedirs(dst, exist_ok=True)
+    for f in UPDATE_DATA:
+        if os.path.exists(os.path.join(src, f)):
+            shutil.copy2(os.path.join(src, f), os.path.join(dst, f + '.tmp'))
+            os.replace(os.path.join(dst, f + '.tmp'), os.path.join(dst, f))
+
+def _prune_saved(keep=3):
+    """Copie "prima-della-X.Y.Z" fatte dagli aggiornamenti: restano le ultime."""
+    folder = _backup_dir(DATA_FILE)
+    old = [d for d in os.listdir(folder) if re.match(r'prima-della-\d+\.\d+\.\d+$', d)]
+    for d in sorted(old, key=lambda d: _ver(d[len('prima-della-'):]))[:-keep]:
+        _rmtree(os.path.join(folder, d))
+
+def _self_test():
+    """--prova: l'app si carica, legge i dati (una copia: vedi _try_new), risponde e sa collegarsi a GitHub."""
+    n = len(_read_json(DATA_FILE))
+    c = app.test_client()
+    for url in ('/', '/aggiornamento', '/static/js/core.js', '/static/css/app.css', '/api/endgames', '/api/ping'):
+        assert c.get(url).status_code == 200, url
+    assert len(lines_view()) == n, 'linee perse'
+    assert _SSL_CTX.cert_store_stats()['x509_ca'] > 0, 'certificati'
+
+def _move(src, dst):
+    for i in range(20):
+        try:
+            return os.rename(src, dst)
+        except PermissionError:   # Windows: l'antivirus tiene aperto un file appena scritto
+            if os.name != 'nt' or i == 19:
+                raise
+            time.sleep(0.5)
+
+def _update_run():
+    u = None
+    try:
+        with http_get(UPDATE_TEST_URL or UPDATE_API, {'Accept': 'application/vnd.github+json'}, timeout=5) as r:
+            u = _pick_update(json.loads(r.read().decode('utf-8')))
+        notes = _update_notes()
+        if not u or (notes.get('failed') == u['version'] and notes.get('fails', 0) >= UPDATE_TRIES):
+            _upd['state'] = 'idle'
+            return
+        _upd.update(version=u['version'], size=u['size'], done=0)
+        try:   # si puo' scrivere accanto all'app? Meglio saperlo prima di scaricare
+            target = _app_target()
+            stage = _stage_dir(target)
+            _rmtree(stage)
+            os.makedirs(os.path.join(stage, 'vecchia'))
+        except (_CannotReplace, OSError) as e:
+            print('[openrepertoire] aggiornamento: non posso sostituire %s' % e)
+            told = notes.get('told') == u['version']   # si dice una volta per versione
+            _upd['state'] = 'idle' if told or _upd['later'] else 'blocked'
+            return
+        _upd['state'] = 'downloading'
+        archive = _download_update(u)
+        if _upd['later']:   # l'utente e' gia' nell'app: si installa alla prossima apertura
+            _rmtree(stage)
+            _upd['state'] = 'idle'
+            return
+        _upd['state'] = 'installing'
+        try:
+            new = _unpack_update(archive, stage)
+            _try_new(new)
+        except Exception as e:
+            _rmtree(stage)
+            _update_failed(u['version'], e)
+            _upd['state'] = 'idle'
+            return
+        _upd['swap'] = (new, target, u['version'])
+        _main_srv[0].shutdown()   # il resto lo fa il thread principale: _swap
+    except Exception as e:   # rete, disco pieno...: si riprova alla prossima apertura
+        print('[openrepertoire] aggiornamento rimandato: %s' % e)
+        _upd['state'] = 'idle'
+
+def _start_update():
+    """Fa partire il controllo (se non ce n'e' gia' uno) e aspetta al massimo UPDATE_CHECK secondi.
+       Ritorna la pagina da aprire nel browser."""
+    with _upd_lock:
+        if not FROZEN or os.environ.get('OPENREP_NO_UPDATE') or not _main_srv[0]:
+            return '/'
+        if not (_upd['thread'] and _upd['thread'].is_alive()):
+            _upd.update(state='checking', later=False, thread=threading.Thread(target=_update_run, daemon=True))
+            _upd['thread'].start()
+    t0 = time.time()
+    while _upd['state'] == 'checking' and time.time() - t0 < UPDATE_CHECK:
+        time.sleep(0.05)
+    if _upd['state'] == 'checking':
+        _upd['later'] = True
+    return '/' if _upd['later'] or _upd['state'] == 'idle' else '/aggiornamento'
+
+def _swap(new, target, version, port):
+    """Scambia l'app con la versione nuova e la avvia; se non risponde rimette tutto com'era.
+       Gira a server spento e coi lock presi: nessuno scrive i dati. Ritorna solo se e' andata male."""
+    old = os.path.join(_stage_dir(target), 'vecchia', os.path.basename(target))
+    saved = os.path.join(_backup_dir(DATA_FILE), 'prima-della-' + version)
+    proc = None
+    with _games_lock, _data_lock, _save_lock:
+        try:
+            _copy_data(DATA_DIR, saved)
+            _prune_saved()
+            _move(target, old)
+            _move(new, target)
+            proc = _spawn(_exe_of(target), PORT=str(port), OPENREP_HANDOVER='1')
+            t0 = time.time()
+            while time.time() - t0 < UPDATE_BOOT:
+                if (_running(port) or {}).get('version') == version:
+                    os._exit(0)
+                if proc.poll() is not None:
+                    raise RuntimeError('la versione nuova si e\' chiusa (%s)' % proc.returncode)
+                time.sleep(0.2)
+            raise RuntimeError('la versione nuova non risponde')
+        except Exception as e:
+            if proc:
+                _kill(proc)
+            if os.path.exists(old):
+                if os.path.exists(target):
+                    _move(target, os.path.join(_stage_dir(target), 'scartata'))
+                _move(old, target)
+            if proc:   # e' partita: puo' aver toccato i dati
+                _copy_data(saved, DATA_DIR)
+            _update_failed(version, e)
+
+def _clean_stage():
+    """Toglie la versione vecchia dopo lo scambio (su Windows resta bloccata finche' non si e' chiusa)."""
+    try:
+        stage = _stage_dir(_app_target())
+    except _CannotReplace:
+        return
+    for _ in range(30):
+        _rmtree(stage)
+        if not os.path.exists(stage):
+            return
+        time.sleep(1)
+
+@app.route('/api/update', methods=['GET', 'POST'])
+def api_update():
+    """Stato dell'aggiornamento (per /aggiornamento); POST = l'app e' stata riaperta: ricontrolla."""
+    if request.remote_addr not in LOCAL_ADDRS:
+        return jsonify({'error': tr('Solo dal computer.')}), 403
+    if request.method == 'POST':
+        return jsonify({'open': _start_update()})
+    return jsonify({k: _upd[k] for k in ('state', 'version', 'done', 'size', 'later')})
+
+@app.route('/aggiornamento')
+def update_page():
+    blocked = _upd['state'] == 'blocked'
+    if blocked:
+        _update_notes(told=_upd['version'])
+    return render_template('aggiornamento.html', lang=current_lang(), tr=tr, version=_upd['version'] or '',
+                           blocked=blocked, page=UPDATE_PAGE + '/latest')
+
+def _running(port):
+    """openrepertoire gia' aperta su quella porta? {version, frozen}, altrimenti None."""
     try:
         with urllib.request.urlopen('http://127.0.0.1:%d/api/ping' % port, timeout=1.5) as r:
-            return json.loads(r.read().decode('utf-8')).get('app') == 'openrepertoire'
+            p = json.loads(r.read().decode('utf-8'))
+            return p if p.get('app') == 'openrepertoire' else None
     except Exception:
-        return False
+        return None
+
+def _post_local(port, path):
+    with urllib.request.urlopen('http://127.0.0.1:%d%s' % (port, path), data=b'', timeout=15) as r:
+        return json.loads(r.read().decode('utf-8'))
+
+def _reopen(port, run):
+    """L'app e' stata aperta di nuovo. True = basta il browser su quella che gira (che intanto si aggiorna);
+       False = quella che gira era piu' vecchia di questa: e' stata chiusa, si parte da qui."""
+    if run.get('frozen', True) and (_ver(run.get('version')) or ()) < _ver(__version__):
+        try:
+            _post_local(port, '/api/quit')
+        except Exception:
+            pass
+        for _ in range(50):
+            if not _running(port):
+                return False
+            time.sleep(0.1)
+    page = '/'
+    if run.get('frozen'):
+        try:
+            page = _post_local(port, '/api/update')['open']
+        except Exception:
+            pass
+    if not os.environ.get('OPENREP_NO_BROWSER'):
+        webbrowser.open('http://127.0.0.1:%d%s' % (port, page))
+    return True
+
+def _serve_frozen(port, handover):
+    """Il server dell'app impacchettata: come app.run, ma si puo' spegnere per lo scambio."""
+    from werkzeug.serving import make_server
+    while True:
+        for i in range(50):
+            try:
+                _main_srv[0] = make_server('127.0.0.1', port, app, threaded=True)
+                break
+            except (OSError, SystemExit):   # la versione di prima sta ancora lasciando la porta
+                if i == 49:
+                    raise
+                time.sleep(0.2)
+        if not handover:
+            threading.Thread(target=_open_browser, args=(port,), daemon=True).start()
+        if load_settings().get('lan'):
+            lan_start(port)
+        _main_srv[0].serve_forever()
+        _main_srv[0].server_close()
+        lan_stop()
+        if _upd['swap']:
+            _swap(*_upd['swap'], port=port)
+        # Ancora qui: lo scambio non e' riuscito, si riparte con questa versione (la pagina aspetta e rientra)
+        _upd.update(state='idle', swap=None)
+        handover = True
+
+def _open_browser(port):
+    page = _start_update()
+    if not os.environ.get('OPENREP_NO_BROWSER'):
+        webbrowser.open('http://127.0.0.1:%d%s' % (port, page))
 
 def _free_port(port):
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if os.name != 'nt':   # app chiusa e subito riaperta: la porta in TIME_WAIT e' libera (su Windows l'opzione vuol dire altro)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         s.bind(('127.0.0.1', port))
         return port
@@ -4802,19 +5209,41 @@ def _frozen_logs():
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5001))   # PORT env -> avvio su porta libera (preview/multi-istanza)
     debug = os.environ.get('OPENREP_DEBUG') == '1' and not FROZEN
+    handover = os.environ.pop('OPENREP_HANDOVER', None) == '1'   # avviata dalla versione di prima (_swap): stessa porta
+    if '--prova' in sys.argv:
+        if FROZEN:
+            _frozen_logs()
+        try:
+            _self_test()
+        except BaseException:   # un'eccezione non presa aprirebbe una finestra di errore su Windows
+            traceback.print_exc()
+            os._exit(1)
+        os._exit(0)
     if FROZEN:
         # .app / .exe: niente lanciatore, il browser lo apre l'app. Gia' aperta: solo il browser.
         _frozen_logs()
-        if _ours_on(port):
-            webbrowser.open('http://127.0.0.1:%d' % port)
-            sys.exit(0)
-        port = _free_port(port)
+        if sys.platform == 'darwin' and not handover and os.environ.pop('OPENREP_DETACHED', None) != '1':
+            # Finche' il processo aperto dal Finder e' vivo, un altro doppio clic sull'app non fa niente: il
+            # server gira in un processo suo e questo si chiude, cosi' riaprirla riapre la pagina (e aggiorna).
+            _spawn(sys.executable, OPENREP_DETACHED='1')
+            os._exit(0)
+        if not handover:
+            run = _running(port)
+            if run and _reopen(port, run):
+                sys.exit(0)
+            port = _free_port(port)
     try:
         lines_view()   # repertoire.json della 1.1.5 o prima: si divide adesso, prima di aprire il browser
     except Exception as e:
         print('[openrepertoire] lettura del repertorio: %s' % e)
-    if FROZEN and not os.environ.get('OPENREP_NO_BROWSER'):
-        threading.Timer(1.0, webbrowser.open, ['http://127.0.0.1:%d' % port]).start()
+    if FROZEN:
+        if handover:
+            threading.Thread(target=_clean_stage, daemon=True).start()
+        try:
+            _serve_frozen(port, handover)
+        except BaseException:
+            traceback.print_exc()
+            os._exit(1)
     if load_settings().get('lan') and not debug:   # mai il debugger di Werkzeug sulla rete
         lan_start(port)
     app.run(host='127.0.0.1', port=port, debug=debug, threaded=True)

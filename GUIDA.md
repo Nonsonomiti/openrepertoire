@@ -32,6 +32,17 @@ Scarica il file per il tuo sistema dalla [pagina delle release](https://github.c
 
 L'app si apre nel browser e resta attiva in sottofondo. Sul Mac non ha icona nel Dock. Riaprendola si riapre la pagina. Per chiuderla: menu "⋯" in alto → Chiudi l'app.
 
+**Aggiornamenti automatici.** Ogni volta che apri l'app, lei chiede a GitHub se è uscita una versione nuova. Se c'è, la scarica, la controlla, si sostituisce e si riavvia da sola: nel browser vedi "Aggiornamento in corso", poi l'app. Non devi premere niente.
+
+- I tuoi dati non cambiano, e prima di ogni aggiornamento l'app ne tiene una copia in `backups/prima-della-X.Y.Z` (restano le ultime 3).
+- La versione nuova viene prima provata su una copia dei dati. Se non parte, torna da sola quella di prima.
+- Senza internet l'app si apre come sempre. Se il download è lento, dopo un minuto entri comunque: finisce in sottofondo e si installa alla prossima apertura.
+- L'app non si riavvia mai mentre studi, solo quando la apri.
+- Su Mac spostala in Applicazioni prima di aprirla: da Download non può aggiornarsi. Se non può farlo, te lo dice.
+- La versione che hai è scritta in fondo al menu "⋯". Chi usa il codice si aggiorna da GitHub, non da qui.
+
+Gli aggiornamenti automatici ci sono dalla versione successiva alla 1.2.2: chi ha la 1.2.2 o una precedente deve scaricare a mano un'ultima volta.
+
 **Lingua.** Il pulsante IT/EN in alto passa dall'italiano all'inglese. L'app ricorda la scelta. Al primo avvio segue la lingua del browser.
 
 **Dal codice (facoltativo).** Se preferisci il codice, scaricalo e avvia `MacOS_start_app.command`, `Windows_start_app.bat` o `start.sh`. Serve Python 3; le altre dipendenze si installano da sole.
@@ -268,6 +279,7 @@ Puoi anche tenere una copia in PGN con Esporta / backup, che però non contiene 
 
 ## 13. Se qualcosa non va
 
+- **L'app non si aggiorna**: chiudila dal menu "⋯" e riaprila. Se la versione in fondo al menu resta vecchia, scarica l'ultima dalla [pagina delle release](https://github.com/Nonsonomiti/openrepertoire/releases): i dati restano. Il motivo è scritto in `openrepertoire.log`, nella cartella dei dati.
 - **Cosa funziona senza internet?** Imparare, ripassare e gestire il repertorio. Database Lichess, analisi cloud, tablebase e download delle partite richiedono la connessione.
 - **"Lichess non risponde" con un errore di certificato** (solo versione col codice): a Python mancano i certificati. Su Mac apri Applicazioni → Python 3.x → Install Certificates.command e riavvia l'app, oppure esegui `python3 -m pip install --user certifi`.
 - **Troppe richieste**: Lichess limita la velocità delle richieste. Aspetta un minuto.

@@ -22,7 +22,9 @@ Browser smoke test / Prova nel browser: `pip install playwright`, `python -m pla
 
 ## Building packages / Costruire i pacchetti
 
-`pip install pyinstaller`, then `pyinstaller packaging/openrepertoire.spec` (output in `dist/`). On GitHub the `pacchetti` workflow runs the tests first, then builds and tests the packages on every push, and a `v*` tag attaches them to a release. Pull requests run the tests and the browser smoke test only.
+`pip install -r packaging/requirements-build.txt`, then `pyinstaller packaging/openrepertoire.spec` (output in `dist/`). On GitHub the `pacchetti` workflow builds the four packages on every pull request and on every `v*` tag, and tries each one for real: an older copy opens, downloads the new package, replaces itself and restarts (`packaging/prova_pacchetto.py`). A tag publishes the release only when the tests and all four packages pass; the tag must match `__version__` in `app.py`. If GitHub has no free machine, the `riprova` workflow runs the missing jobs again by itself.
+
+The packaged app updates itself from the latest release each time it is opened. / L'app impacchettata si aggiorna da sola dall'ultima release a ogni apertura.
 
 ## Licence / Licenza
 

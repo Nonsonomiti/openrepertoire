@@ -1,8 +1,9 @@
 # Pacchetti dell'app senza Python da installare: Windows (.exe), macOS Apple Silicon e Intel (.app), Linux.
-# Prima girano i test (tests/, pytest) e la prova nel browser (tests/e2e, Playwright): se falliscono non si
-# costruisce niente.
-# Ogni push su main li costruisce e li prova (scaricabili dagli artefatti dell'esecuzione);
-# un tag v* (es. v1.0.0) li pubblica anche nella release di quel tag. Sulle pull request solo i test.
+# Prima i test (tests/, pytest) e la prova nel browser (tests/e2e, Playwright), insieme alla costruzione.
+# Pull request: test + i 4 pacchetti costruiti e provati, quindi in main entra solo quello che funziona.
+# Push su main: solo i test. Tag v* (es. v1.0.0): tutto da capo, e la release esce solo se i test e tutti e 4
+# i pacchetti sono a posto (l'app dei tuoi utenti si aggiorna da li': vedi "Aggiornamento automatico" in app.py).
+# Se GitHub non trova un computer libero, riprova.yml rilancia da solo quello che manca.
 name: pacchetti
 
 on:
@@ -13,121 +14,139 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # per allegare i pacchetti alla release
+  contents: read
+
+# Un push nuovo sulla stessa pull request ferma l'esecuzione vecchia; main e i tag no
+concurrency:
+  group: pacchetti-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  PIP_RETRIES: '10'
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
 
 jobs:
-  # Import/export PGN, motore SRS: stesse dipendenze (non bloccate) che finiscono nei pacchetti
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      # Tag e versione dell'app devono coincidere: con una release "v1.3.0" che dentro dice 1.2.2
+      # le app degli utenti cercherebbero di aggiornarsi a ogni apertura
+      - name: Tag = versione
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: grep -qx "__version__ = '${GITHUB_REF_NAME#v}'" app.py || { echo "::error::Il tag $GITHUB_REF_NAME non corrisponde a __version__ in app.py"; exit 1; }
       - name: Dipendenze
-        run: python -m pip install -r requirements.txt pytest
-      - name: Versioni
-        run: python -m pip list | grep -Ei '^(chess|flask) '
+        run: python -m pip install -r packaging/requirements-build.txt
       - name: Test
-        run: python -m pytest -v tests
+        run: python -m pytest -v tests --ignore tests/e2e
 
   # Prova nel browser (Playwright, Chromium): la pagina si carica senza errori JavaScript e il giro
   # corso d'esempio -> Impara -> Consolida -> Ripassa funziona col mouse sulla scacchiera
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Dipendenze
-        run: python -m pip install -r requirements.txt pytest playwright
+        run: python -m pip install -r packaging/requirements-build.txt
       - name: Chromium
         run: python -m playwright install --with-deps chromium
       - name: Prova nel browser
         run: python -m pytest -v tests/e2e
 
   pacchetto:
-    needs: [test, e2e]
-    if: github.event_name != 'pull_request'
+    if: github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
+        include:   # sistemi fissati (niente "latest"): GitHub li cambia quando vuole
+          - os: windows-2025
             asset: OpenRepertoire-Windows.zip
-          - os: macos-latest
+          - os: macos-15
             asset: OpenRepertoire-macOS-AppleSilicon.zip
           - os: macos-15-intel
             asset: OpenRepertoire-macOS-Intel.zip
           - os: ubuntu-22.04     # glibc piu' vecchia: il pacchetto gira anche sulle distribuzioni meno recenti
             asset: OpenRepertoire-Linux.tar.gz
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      ASSET: ${{ matrix.asset }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Dipendenze
-        run: python -m pip install -r requirements.txt pyinstaller
-      - name: Pacchetto
-        run: pyinstaller packaging/openrepertoire.spec --noconfirm
-
-      # Prova vera: si avvia il pacchetto, deve rispondere con pagina, file statici e API, poi si chiude
-      - name: Prova (macOS / Linux)
-        if: runner.os != 'Windows'
+        run: python -m pip install -r packaging/requirements-build.txt
+      # Due volte: una finta versione 0.0.1, da cui provare l'aggiornamento, e quella vera
+      - name: Pacchetti
         run: |
-          export OPENREP_NO_BROWSER=1 OPENREP_DATA_DIR="$RUNNER_TEMP/dati"
-          B=dist/OpenRepertoire; [ "$RUNNER_OS" = macOS ] && B=dist/OpenRepertoire.app/Contents/MacOS/OpenRepertoire
-          "$B" &
-          for i in $(seq 1 60); do curl -sf http://127.0.0.1:5001/api/ping && break; sleep 1; done
-          curl -sf http://127.0.0.1:5001/api/ping || { cat "$OPENREP_DATA_DIR/openrepertoire.log"; exit 1; }
-          curl -sf -o /dev/null http://127.0.0.1:5001/
-          for f in core explore editor train main personal; do curl -sf -o /dev/null http://127.0.0.1:5001/static/js/$f.js; done
-          curl -sf http://127.0.0.1:5001/api/endgames | grep -q Lucena
-          curl -sf -X POST http://127.0.0.1:5001/api/quit
-      - name: Prova (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $env:OPENREP_NO_BROWSER = '1'
-          $env:OPENREP_DATA_DIR = "$env:RUNNER_TEMP\dati"
-          Start-Process dist\OpenRepertoire.exe
-          $ok = $false
-          for ($i = 0; $i -lt 90; $i++) { try { Invoke-RestMethod http://127.0.0.1:5001/api/ping | Out-Null; $ok = $true; break } catch { Start-Sleep 1 } }
-          if (-not $ok) { Get-Content "$env:OPENREP_DATA_DIR\openrepertoire.log" -ErrorAction SilentlyContinue; exit 1 }
-          Invoke-WebRequest http://127.0.0.1:5001/ -UseBasicParsing | Out-Null
-          foreach ($f in 'core', 'explore', 'editor', 'train', 'main', 'personal') { Invoke-WebRequest "http://127.0.0.1:5001/static/js/$f.js" -UseBasicParsing | Out-Null }
-          if (-not ((Invoke-WebRequest http://127.0.0.1:5001/api/endgames -UseBasicParsing).Content -match 'Lucena')) { exit 1 }
-          Invoke-RestMethod -Method Post http://127.0.0.1:5001/api/quit | Out-Null
-
-      - name: Zip (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          mkdir pkg && ditto dist/OpenRepertoire.app pkg/OpenRepertoire.app && cp LICENSE pkg/
-          ditto -c -k --sequesterRsrc pkg "${{ matrix.asset }}"   # metadati in __MACOSX: con qualsiasi unzip la firma resta valida
-      - name: Zip (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: Compress-Archive -Path dist\OpenRepertoire.exe, LICENSE -DestinationPath "${{ matrix.asset }}"
-      - name: Archivio (Linux)
-        if: runner.os == 'Linux'
-        run: tar -czf "${{ matrix.asset }}" LICENSE -C dist OpenRepertoire   # tar conserva il permesso di esecuzione
-      - uses: actions/upload-artifact@v4
+          costruisci() {
+            rm -rf dist build pkg
+            python -m PyInstaller packaging/openrepertoire.spec --noconfirm
+            case "$RUNNER_OS" in
+              macOS)   mkdir pkg && ditto dist/OpenRepertoire.app pkg/OpenRepertoire.app && cp LICENSE pkg/
+                       ditto -c -k --sequesterRsrc pkg "$1" ;;   # metadati in __MACOSX: con qualsiasi unzip la firma resta valida
+              Windows) pwsh -NoProfile -Command "\$ErrorActionPreference='Stop'; Compress-Archive -Path dist/OpenRepertoire.exe, LICENSE -DestinationPath $1" ;;
+              Linux)   tar -czf "$1" LICENSE -C dist OpenRepertoire ;;   # tar conserva il permesso di esecuzione
+            esac
+          }
+          mkdir vecchio
+          cp app.py app.vera
+          python - <<'PY'
+          import re
+          s = open('app.py', encoding='utf-8').read()
+          s, n = re.subn(r"(?m)^__version__ = .*$", "__version__ = '0.0.1'", s)
+          assert n == 1
+          open('app.py', 'w', encoding='utf-8', newline='\n').write(s)
+          PY
+          costruisci "vecchio/$ASSET"
+          mv app.vera app.py
+          costruisci "$ASSET"
+      # Prova vera: il pacchetto vecchio si apre, scarica quello nuovo, si sostituisce e riparte
+      - name: Prova (avvio e aggiornamento automatico)
+        run: python packaging/prova_pacchetto.py "vecchio/$ASSET" "$ASSET" "$(sed -n "s/^__version__ = '\(.*\)'.*/\1/p" app.py)"
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
+          if-no-files-found: error
+          overwrite: true
 
-  # Un solo job crea la release con tutti i pacchetti: quattro job in parallelo
-  # si contendevano la creazione ("Too many retries" su v1.1.1)
+  # Un solo job crea la release con tutti i pacchetti, prima come bozza: diventa pubblica (e le app degli
+  # utenti la vedono) solo quando i quattro file ci sono tutti.
   release:
-    needs: pacchetto
+    needs: [test, e2e, pacchetto]
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
+          pattern: OpenRepertoire-*
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: OpenRepertoire-*
+      - name: Release
+        run: |
+          ls -l
+          [ "$(ls OpenRepertoire-* | wc -l)" = 4 ]
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" OpenRepertoire-* --clobber
+          [ "$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets | length')" = 4 ]
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

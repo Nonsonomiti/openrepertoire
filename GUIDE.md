@@ -32,6 +32,17 @@ Download the file for your system from the [releases page](https://github.com/No
 
 The app opens in your browser and keeps running in the background. On a Mac it has no Dock icon. Opening it again just reopens the page. To quit: the "⋯" menu at the top → Quit the app.
 
+**Automatic updates.** Every time you open the app, it asks GitHub whether a new version is out. If there is one, it downloads it, checks it, replaces itself and restarts: the browser shows "Updating", then the app. You don't have to press anything.
+
+- Your data doesn't change, and before each update the app keeps a copy of it in `backups/prima-della-X.Y.Z` (the last 3 are kept).
+- The new version is first tried on a copy of your data. If it doesn't start, the previous one comes back by itself.
+- Without internet the app opens as usual. If the download is slow, you get into the app after a minute anyway: it finishes in the background and is installed the next time you open it.
+- The app never restarts while you study, only when you open it.
+- On a Mac, move it to Applications before opening it: it can't update itself from Downloads. If it can't update, it tells you.
+- Your version is shown at the bottom of the "⋯" menu. If you run the source code, you update from GitHub, not here.
+
+Automatic updates start with the version after 1.2.2: if you have 1.2.2 or earlier, download it by hand one last time.
+
 **Language.** The IT/EN button at the top switches between Italian and English. The app remembers your choice. On first start it follows your browser's language.
 
 **From source (optional).** If you prefer the code, download it and run `MacOS_start_app.command`, `Windows_start_app.bat` or `start.sh`. You need Python 3; the other dependencies install themselves.
@@ -268,6 +279,7 @@ You can also keep a PGN copy with Export / backup, though that doesn't include y
 
 ## 13. Troubleshooting
 
+- **The app doesn't update**: quit it from the "⋯" menu and open it again. If the version at the bottom of the menu is still old, download the latest from the [releases page](https://github.com/Nonsonomiti/openrepertoire/releases): your data stays. The reason is written in `openrepertoire.log`, in the data folder.
 - **What works offline?** Learning, reviewing and managing your repertoire. The Lichess database, cloud analysis, tablebase and game downloads need internet.
 - **"Lichess isn't responding" with a certificate error** (source-code version only): Python is missing its certificates. On a Mac open Applications → Python 3.x → Install Certificates.command and restart the app, or run `python3 -m pip install --user certifi`.
 - **Too many requests**: Lichess limits how fast you can ask. Wait a minute.
