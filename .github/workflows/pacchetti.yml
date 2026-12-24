@@ -1,7 +1,7 @@
 # Pacchetti dell'app senza Python da installare: Windows (.exe), macOS Apple Silicon e Intel (.app), Linux.
 # Prima i test (tests/, pytest) e la prova nel browser (tests/e2e, Playwright), insieme alla costruzione.
-# Pull request: test + i 4 pacchetti costruiti e provati, quindi in main entra solo quello che funziona.
-# Push su main: solo i test. Tag v* (es. v1.0.0): tutto da capo, e la release esce solo se i test e tutti e 4
+# Pull request: i test; i 4 pacchetti solo se cambia qualcosa che li riguarda (job "cambi"), o a mano da
+# Actions -> pacchetti -> Run workflow. Push su main: solo i test. Tag v* (es. v1.0.0): tutto da capo, e la release esce solo se i test e tutti e 4
 # i pacchetti sono a posto (l'app dei tuoi utenti si aggiorna da li': vedi "Aggiornamento automatico" in app.py).
 # Se GitHub non trova un computer libero, riprova.yml rilancia da solo quello che manca.
 name: pacchetti
@@ -61,8 +61,34 @@ jobs:
       - name: Prova nel browser
         run: python -m pytest -v tests/e2e
 
-  pacchetto:
+  # Servono i pacchetti? Sui tag e a mano sempre; su una pull request solo se tocca la costruzione, le
+  # dipendenze, l'avvio o l'aggiornamento automatico
+  cambi:
     if: github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      pacchetti: ${{ steps.c.outputs.pacchetti }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2   # su una pull request HEAD^1 e' main
+      - id: c
+        run: |
+          si=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            si=false
+            git diff --name-only HEAD^1 HEAD > file.txt
+            git diff -U0 HEAD^1 HEAD -- app.py > app.diff
+            if grep -qE '^(packaging/|\.github/workflows/|requirements\.txt|templates/aggiornamento\.html)' file.txt \
+              || grep -qE '^[+-](import |from |if __name__|.*(_upd|UPDATE_|FROZEN|_MEIPASS|_spawn|_swap|_self_test|_running|_reopen))' app.diff
+            then si=true; fi
+          fi
+          echo "pacchetti=$si" | tee -a "$GITHUB_OUTPUT"
+
+  pacchetto:
+    needs: cambi
+    if: needs.cambi.outputs.pacchetti == 'true'
     strategy:
       fail-fast: false
       matrix:
