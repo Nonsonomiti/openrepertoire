@@ -185,6 +185,7 @@ if not WIN:
             ('passa la prova ma poi non parte', '#!/bin/sh\n[ "$1" = --prova ] && exit 0\necho "{}" > "$OPENREP_DATA_DIR/repertoire.json"\nexit 1\n',
              'la versione nuova si e\' chiusa')):
         h = Home(root, name, OLD)
+        installed = sorted(os.listdir(h.dir))
         bad = os.path.join(root, 'rotto')
         unpack(NEW, bad)
         with open(os.path.join(bad, EXE), 'w') as f:
@@ -198,6 +199,7 @@ if not WIN:
         h.wait('scartata', lambda: h.log_has(why))
         h.wait('l\'app di prima continua a funzionare', lambda: h.version() == old_version and h.call('/'))
         assert h.lines() == before, 'dati cambiati'
+        assert sorted(os.listdir(h.dir)) == installed, 'resti dell\'aggiornamento'
         h.quit()
         h.open(update=False)
         h.wait('e si riapre', lambda: h.version() == old_version)

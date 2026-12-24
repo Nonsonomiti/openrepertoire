@@ -5091,6 +5091,8 @@ def _swap(new, target, version, port):
             if proc:   # e' partita: puo' aver toccato i dati
                 _copy_data(saved, DATA_DIR)
             _update_failed(version, e)
+            if os.path.exists(target):   # l'app di prima e' al suo posto: via la versione scartata
+                _rmtree(_stage_dir(target))
 
 def _clean_stage():
     """Toglie la versione vecchia dopo lo scambio (su Windows resta bloccata finche' non si e' chiusa)."""
