@@ -156,6 +156,8 @@ assert os.path.exists(os.path.join(h.data, 'backups', 'prima-della-' + VERSION, 
 h.wait('la versione vecchia e\' stata tolta', lambda: not os.path.exists(os.path.join(h.dir, STAGE)), 60)
 # riaperta mentre gira: il secondo avvio si chiude da solo e resta quella
 assert h.open().wait(60) == 0 and h.version() == VERSION
+# su Mac il secondo avvio continua in un processo suo: se si chiude l'app prima che la trovi aperta, riparte lui
+h.wait('il secondo avvio trova quella aperta', lambda: h.log_has('POST /api/update'), 60)
 h.quit()
 h.open()
 h.wait('la nuova si riapre dal suo posto', lambda: h.version() == VERSION)
