@@ -53,6 +53,22 @@ def test_rami_annidati_in_ordine_di_pgn(page, import_pgn, app):
     assert page.errors == []
 
 
+def test_commenti_nei_rami_importati_con_la_1_2_2(page, import_pgn, app):
+    """alt_notes (1.2.1 e 1.2.2): aggiornando l'app i commenti dentro i rami restano leggibili."""
+    import_pgn('[Event "A"]\n\n1. e4 e5 2. Nf3 (2. Nc3 Nf6) (2. f4) Nc6 *\n', course='C', perspective='white')
+    data = app.load_data()
+    (vid, v), = data.items()
+    m = v['moves'][2] = {k: x for k, x in v['moves'][2].items() if k != 'alt_pgn'}
+    m['alt_notes'] = {'Nc3 Nf6': ['oppure', 'la Viennese', '']}
+    app.save_data(data)
+    page.reload()
+    _ready(page)
+    page.wait_for_function('globalVariantsMap[%r]' % vid)
+    note = page.evaluate('id => loadMoves(id).then(v => v.moves[2].note)', vid)
+    assert [_flat(r) for r in note.split('\n')] == ['(oppure 2. Nc3 la Viennese 2... Nf6)', '(2. f4)']
+    assert page.errors == []
+
+
 def test_mossa_del_ramo_si_gioca_dalla_sua_posizione(page, import_pgn, app):
     import_pgn(CLASSIC, course='C', perspective='white')
     (vid, _), = app.load_data().items()

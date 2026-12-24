@@ -38,6 +38,7 @@ function loadMoves(id) {
         let req = $.getJSON('/api/variation', { id: id }).then(function(full) {
             full.moves.forEach(function(m, i) {
                 m.text = reflowComment(stripCmds(m.comment)); m.shapes = commentShapes(m.comment);
+                if (m.alt_notes && !m.alt_pgn && !m.alt_prose) m.alt_pgn = altPgnFromNotes(m);
                 let n = noteText(full.startFen, full.moves, i, m);
                 m.note = n.text; m.branchText = n.notes;   // cio' che si mostra
             });
@@ -294,6 +295,14 @@ function reflowComment(text) {
 // Un ramo senza testo che ripete la linea stessa non si mostra (nei Chessable si apre per niente).
 // Davanti a ogni mossa e a ogni commento un @@StartFEN@@ fa giocare le SAN cliccate dalla posizione
 // giusta. -> { text, notes: c'e' testo nei rami }
+// Linee importate con la 1.2.1 e la 1.2.2: i commenti dentro i rami stavano in alt_notes = {"Nf6 e5":
+// [prima della 1a mossa, dopo la 1a, dopo la 2a]}. Qui tornano PGN, cosi' si leggono (e si risalvano) come gli altri.
+function altPgnFromNotes(m) {
+    return (m.alts || []).map(function(a) {
+        let n = (m.alt_notes[a.join(' ')] || []).map(function(t) { return t ? '{ ' + t.replace(/}/g, ' ') + ' }' : ''; });
+        return ['(', n[0]].concat(...a.map(function(san, j) { return [san, n[j + 1]]; }), ')').filter(Boolean).join(' ');
+    }).join(' ');
+}
 const NAG_SYMBOLS = { 1: '!', 2: '?', 3: '!!', 4: '??', 5: '!?', 6: '?!', 7: '□', 10: '=', 13: '∞', 14: '⩲', 15: '⩱',
                       16: '±', 17: '∓', 18: '+−', 19: '−+', 146: 'N' };
 function noteText(startFen, moves, i, m) {

@@ -171,8 +171,11 @@ jobs:
         run: |
           ls -l
           [ "$(ls OpenRepertoire-* | wc -l)" = 4 ]
+          # Le note sono il messaggio del tag (git tag -a); un tag senza messaggio prende l'elenco delle modifiche
+          sha=$(gh api "repos/$GH_REPO/git/ref/tags/$GITHUB_REF_NAME" --jq 'select(.object.type == "tag") | .object.sha')
+          if [ -n "$sha" ]; then gh api "repos/$GH_REPO/git/tags/$sha" --jq .message > note.md; note=(--notes-file note.md); else note=(--generate-notes); fi
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes
+            || gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" "${note[@]}"
           gh release upload "$GITHUB_REF_NAME" OpenRepertoire-* --clobber
           [ "$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets | length')" = 4 ]
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest

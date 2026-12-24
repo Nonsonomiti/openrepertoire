@@ -41,7 +41,7 @@ The app opens in your browser and keeps running in the background. On a Mac it h
 - On a Mac, move it to Applications before opening it: it can't update itself from Downloads. If it can't update, it tells you.
 - Your version is shown at the bottom of the "⋯" menu. If you run the source code, you update from GitHub, not here.
 
-Automatic updates start with the version after 1.2.2: if you have 1.2.2 or earlier, download it by hand one last time.
+Automatic updates start with version 1.3.0: if you have an earlier one, download it by hand one last time.
 
 **Language.** The IT/EN button at the top switches between Italian and English. The app remembers your choice. On first start it follows your browser's language.
 

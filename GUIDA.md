@@ -41,7 +41,7 @@ L'app si apre nel browser e resta attiva in sottofondo. Sul Mac non ha icona nel
 - Su Mac spostala in Applicazioni prima di aprirla: da Download non può aggiornarsi. Se non può farlo, te lo dice.
 - La versione che hai è scritta in fondo al menu "⋯". Chi usa il codice si aggiorna da GitHub, non da qui.
 
-Gli aggiornamenti automatici ci sono dalla versione successiva alla 1.2.2: chi ha la 1.2.2 o una precedente deve scaricare a mano un'ultima volta.
+Gli aggiornamenti automatici ci sono dalla versione 1.3.0: chi ne ha una precedente deve scaricare a mano un'ultima volta.
 
 **Lingua.** Il pulsante IT/EN in alto passa dall'italiano all'inglese. L'app ricorda la scelta. Al primo avvio segue la lingua del browser.
 
