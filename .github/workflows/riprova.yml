@@ -1,0 +1,43 @@
+# Quando "pacchetti" non finisce per colpa di GitHub (nessun Mac libero entro 15 minuti: "The job was not
+# acquired by Runner", rete che cade) rilancia da solo i job mancanti, finche' passano. Aspetta fra un
+# tentativo e l'altro e smette dopo circa 5 ore. Se a fallire sono i test non rilancia: e' un errore vero.
+name: riprova
+
+on:
+  workflow_run:
+    workflows: [pacchetti]
+    types: [completed]
+
+permissions:
+  actions: write
+
+concurrency:
+  group: riprova-${{ github.event.workflow_run.id }}
+
+jobs:
+  riprova:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Rilancia quello che manca
+        run: |
+          veri=0   # fallimenti con un passo rotto (non "nessun computer libero"): al massimo 2 tentativi
+          for n in $(seq 1 12); do
+            stato=$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq '.status + " " + (.conclusion // "")')
+            [ "$stato" = "completed failure" ] || { echo "Niente da rilanciare: $stato"; exit 0; }
+            rotti=$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" \
+              --jq '.jobs[] | select(any(.steps[]?; .conclusion == "failure")) | .name')
+            if grep -qxE 'test|e2e' <<< "$rotti"; then echo "Test falliti: serve una correzione, non un altro tentativo"; exit 0; fi
+            if [ -n "$rotti" ]; then veri=$((veri + 1)); [ $veri -le 2 ] || { echo "Falliscono sempre: $rotti"; exit 0; }; fi
+            sleep $((n * 120))
+            echo "Tentativo $n"
+            # ogni tanto tutto da capo, se il rilancio dei soli falliti non basta
+            if [ $((n % 3)) = 0 ]; then gh run rerun "$RUN"; else gh run rerun "$RUN" --failed || gh run rerun "$RUN"; fi
+            sleep 30
+            until [ "$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq .status)" = completed ]; do sleep 60; done
+          done

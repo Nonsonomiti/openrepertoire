@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>openrepertoire</title>
+    <link rel="stylesheet" href="/static/css/app.css">
+    <script>
+        // stesso tema dell'app (initTheme in core.js)
+        document.documentElement.setAttribute('data-theme', localStorage.getItem('theme') ||
+            (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+    </script>
+</head>
+<body class="update-page">
+    <main>
+    {% if blocked %}
+        <h1>{{ tr("C'è la versione %s") % version }}</h1>
+        <p>{{ tr("L'app non può aggiornarsi da sola nella cartella in cui si trova. Chiudila, spostala in un'altra cartella (su Mac in Applicazioni) e riaprila, oppure scarica la versione nuova a mano.") }}</p>
+        <p><a href="{{ page }}">{{ tr("Scarica la versione nuova") }}</a></p>
+        <button class="btn" onclick="location.replace('/')">{{ tr("Continua") }}</button>
+    {% else %}
+        <h1>{{ tr("Aggiornamento in corso") }}</h1>
+        <p>{{ tr("Passo alla versione %s. Alla fine l'app si apre da sola.") % version }}</p>
+        <progress id="bar" aria-labelledby="step"></progress>
+        <p id="step" role="status">{{ tr("Scarico") }}</p>
+        <script>
+            const T = {{ {'down': tr("Scarico"), 'inst': tr("Installo e riavvio"),
+                          'slow': tr("Ci sta mettendo troppo. Riapri openrepertoire: i tuoi dati sono al sicuro.")} | tojson }};
+            const bar = document.getElementById('bar'), step = document.getElementById('step');
+            let silent = 0;   // secondi senza risposta: durante lo scambio il server e' spento
+            const say = t => { if (step.textContent !== t) step.textContent = t; };
+            async function tick() {
+                try {
+                    const u = await (await fetch('/api/update', { cache: 'no-store' })).json();
+                    silent = 0;
+                    // finito (risponde la versione nuova), rimandato o non riuscito: si entra nell'app
+                    if (u.later || !['checking', 'downloading', 'installing'].includes(u.state)) return location.replace('/');
+                    if (u.state === 'downloading' && u.size) { bar.max = u.size; bar.value = u.done; say(T.down); }
+                    else { bar.removeAttribute('value'); say(T.inst); }
+                } catch (e) {
+                    silent += .5;
+                    if (silent > 200) { bar.remove(); say(T.slow); }
+                }
+                setTimeout(tick, 500);
+            }
+            tick();
+        </script>
+    {% endif %}
+    </main>
+</body>
+</html>
